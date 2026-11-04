@@ -104,10 +104,10 @@ public enum BoardModel: String, Sendable {
             let x = self == .pintX ? " X" : ""
             let top = topSpeedMPH
             return [
-                RideMode(name: "Redwood", value: 5, summary: "Gentle and forgiving, lowest top speed. Good for learning.", topSpeedMPH: 12),
-                RideMode(name: "Pacific\(x)", value: 6, summary: "The everyday mode: quicker and more responsive.", topSpeedMPH: top),
-                RideMode(name: "Elevated\(x)", value: 7, summary: "Pacific with the nose tilted up, for grass and rough ground.", topSpeedMPH: top),
-                RideMode(name: "Skyline\(x)", value: 8, summary: "The most aggressive and fastest mode.", topSpeedMPH: top),
+                RideMode(name: "Redwood", value: 5, summary: "Gentle and forgiving, the slowest.", topSpeedMPH: 12),
+                RideMode(name: "Pacific\(x)", value: 6, summary: "The everyday mode, quick and responsive.", topSpeedMPH: top),
+                RideMode(name: "Elevated\(x)", value: 7, summary: "Nose tilted up, for grass and rough ground.", topSpeedMPH: top),
+                RideMode(name: "Skyline\(x)", value: 8, summary: "The most aggressive, and the fastest.", topSpeedMPH: top),
             ]
         case .gt, .gts:
             let top = topSpeedMPH
@@ -135,7 +135,7 @@ public enum BoardModel: String, Sendable {
                 RideMode(name: "Mission", value: 6, summary: "Balanced, the all-rounder.", topSpeedMPH: 19),
                 RideMode(name: "Elevated", value: 7, summary: "Nose tilted up, for trails.", topSpeedMPH: 19),
                 RideMode(name: "Delirium", value: 8, summary: "Most aggressive, highest top speed.", topSpeedMPH: 19),
-                RideMode(name: "Custom", value: 9, summary: "Your own shaping, set in the official app.", topSpeedMPH: 19),
+                RideMode(name: "Custom", value: 9, summary: "Your own shaping, from the official app.", topSpeedMPH: 19),
             ]
         case .v1:
             return [

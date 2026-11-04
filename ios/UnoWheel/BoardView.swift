@@ -11,6 +11,12 @@ struct BoardView: View {
     @State private var addingBoard = false
     @State private var showingCurfew = false
     @State private var showingRides = CommandLine.arguments.contains("-open-rides")
+    /// A tapped ride mode, shown at once while the board catches up.
+    @State private var pendingMode: UInt16?
+    @State private var modeRefused = 0
+    /// The lights as just tapped, shown at once while the board catches up.
+    @State private var pendingLights: Bool?
+    @State private var lightsRefused = 0
 
     private var t: Telemetry { connection.shown }
 
@@ -315,36 +321,43 @@ struct BoardView: View {
 
     private var batteryCard: some View {
         let b = t.battery
-        return VStack(alignment: .leading, spacing: 10) {
-            Text("Battery").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-            if let health = b.healthPercent {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("\(health)%").font(.title2.weight(.semibold).monospacedDigit())
-                    Text("health").foregroundStyle(.secondary)
-                    Spacer()
-                    if let cycles = b.cycles {
-                        Text("\(cycles) cycle\(cycles == 1 ? "" : "s")").font(.headline.monospacedDigit())
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("Battery").font(.caption).foregroundStyle(.secondary)
+            HStack(alignment: .top, spacing: 24) {
+                if let health = b.healthPercent {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("\(health)%").font(.title2.weight(.semibold).monospacedDigit())
+                        Text("Health").font(.caption2).foregroundStyle(.secondary)
+                        Gauge(value: Double(health), in: 0...100) { EmptyView() }
+                            .gaugeStyle(.linearCapacity)
+                            .tint(health > 80 ? .green : health > 60 ? .orange : .red)
+                            .padding(.top, 2)
                     }
                 }
-                ProgressView(value: Double(health), total: 100)
-                    .tint(health > 80 ? .green : health > 60 ? .orange : .red)
-            }
-            Divider()
-            if let cells = b.cellType { LabeledContent("Cells", value: cells) }
-            if let id = b.batteryID {
-                LabeledContent("Battery ID") {
-                    Text(verbatim: "\(id) · \(String(id, radix: 16, uppercase: true))")
-                        .monospacedDigit()
-                        .textSelection(.enabled)
+                if let cycles = b.cycles {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("\(cycles)").font(.title2.weight(.semibold).monospacedDigit())
+                        Text(cycles == 1 ? "Charge cycle" : "Charge cycles").font(.caption2).foregroundStyle(.secondary)
+                    }
+                    .fixedSize()
                 }
             }
-            if let boot = b.bootloaderVersion { LabeledContent("Bootloader", value: "\(boot)") }
-            if let fw = t.firmwareRevision, let hw = t.hardwareRevision {
-                LabeledContent("Firmware", value: "\(fw) · hardware \(hw)")
+            Divider()
+            VStack(spacing: 6) {
+                if let cells = b.cellType { LabeledContent("Cells", value: cells) }
+                if let id = b.batteryID {
+                    LabeledContent("Battery ID") {
+                        Text(verbatim: "\(id) · \(String(id, radix: 16, uppercase: true))").textSelection(.enabled)
+                    }
+                }
+                if let fw = t.firmwareRevision, let hw = t.hardwareRevision {
+                    LabeledContent("Firmware", value: "\(fw) · hardware \(hw)" + (b.bootloaderVersion.map { " · boot \($0)" } ?? ""))
+                }
             }
+            .font(.footnote)
+            .monospacedDigit()
         }
-        .font(.subheadline)
-        .padding(20)
+        .padding(16)
         .background(.fill.tertiary, in: .rect(cornerRadius: 24))
     }
 
@@ -356,9 +369,9 @@ struct BoardView: View {
                     .foregroundStyle(.secondary)
                 HStack(spacing: 6) {
                     ForEach(t.model.rideModes) { mode in
-                        let selected = t.rideMode == mode.value
+                        let selected = (pendingMode ?? t.rideMode) == mode.value
                         Button {
-                            if !selected { connection.setRideMode(mode) }
+                            if !selected { choose(mode) }
                         } label: {
                             Text(mode.name)
                                 .font(.subheadline.weight(selected ? .semibold : .medium))
@@ -376,8 +389,9 @@ struct BoardView: View {
                 }
                 // Switching mode while moving faults the board.
                 .disabled((t.speedKPH ?? 0) >= 1)
-                .sensoryFeedback(.selection, trigger: t.rideMode)
-                if let mode = t.rideMode {
+                .sensoryFeedback(.selection, trigger: pendingMode ?? t.rideMode)
+                .sensoryFeedback(.error, trigger: modeRefused)
+                if let mode = pendingMode ?? t.rideMode {
                     if let current = t.model.rideModes.first(where: { $0.value == mode }) {
                         Text(current.summary)
                             .font(.footnote)
@@ -395,13 +409,63 @@ struct BoardView: View {
                 LabeledContent("Ride mode", value: t.model.rideModeName(mode))
                 Divider()
             }
-            Toggle(isOn: Binding(get: { t.lightsOn ?? false }, set: connection.setLights)) {
-                Label("Lights", systemImage: (t.lightsOn ?? false) ? "lightbulb.max.fill" : "lightbulb")
+            Toggle(isOn: Binding(get: { lightsShown }, set: setLights)) {
+                Label {
+                    Text("Lights")
+                } icon: {
+                    // Both bulbs are always laid out, so the row never moves; bottom-aligned
+                    // because the rays sit above the bulb, so centring would lift the plain one.
+                    let on = lightsShown
+                    ZStack(alignment: .bottom) {
+                        Image(systemName: "lightbulb.max.fill").opacity(on ? 1 : 0)
+                        // The plain bulb draws a little larger than the rayed one's bulb.
+                        Image(systemName: "lightbulb").scaleEffect(0.94, anchor: .bottom).opacity(on ? 0 : 1)
+                    }
+                    .animation(.easeOut(duration: 0.15), value: on)
+                }
             }
+            .sensoryFeedback(.error, trigger: lightsRefused)
         }
         .padding(20)
         .background(.fill.tertiary, in: .rect(cornerRadius: 24))
     }
+
+    /// Shows the new mode straight away and gives the board a moment to get
+    /// there; only if it hasn't by then does the selection go back.
+    private func choose(_ mode: RideMode) {
+        pendingMode = mode.value
+        connection.setRideMode(mode)
+        Task {
+            let reached = await settle { t.rideMode == mode.value }
+            guard pendingMode == mode.value else { return }
+            pendingMode = nil
+            if !reached { modeRefused += 1 }
+        }
+    }
+
+    private var lightsShown: Bool { pendingLights ?? t.lightsOn ?? false }
+
+    private func setLights(_ on: Bool) {
+        pendingLights = on
+        connection.setLights(on)
+        Task {
+            let reached = await settle { t.lightsOn == on }
+            guard pendingLights == on else { return }
+            pendingLights = nil
+            if !reached { lightsRefused += 1 }
+        }
+    }
+
+    /// Waits up to `settleTime` for the board to report what was asked for.
+    private func settle(_ done: () -> Bool) async -> Bool {
+        let deadline = Date.now + Self.settleTime
+        while Date.now < deadline, !done() {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return done()
+    }
+
+    static let settleTime: TimeInterval = 0.6
 
     /// Parked: what still holds while the board is off, instead of frozen live readings.
     private var restingGrid: some View {
@@ -442,7 +506,7 @@ struct BoardView: View {
                     Stat(t.isRegenerating ? "Regen" : "Current", t.currentAmps.map { String(format: "%.1f A", abs($0)) },
                          icon: t.isRegenerating ? "arrow.uturn.backward" : "arrow.forward")
                 }
-                TiltCard(noseUp: t.pitch.map { -$0 }, lightsOn: t.lightsOn ?? false)
+                TiltCard(noseUp: t.pitch.map { -$0 }, lightsOn: lightsShown)
                 Stat("Trip", t.tripKilometres.map(units.distance), icon: "point.topleft.down.to.point.bottomright.curvepath")
             }
             TemperatureCard(readings: [("Motor", t.motorTemperatureC), ("Controller", t.controllerTemperatureC),

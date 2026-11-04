@@ -104,21 +104,21 @@ private struct WatchRide: View {
     }
 }
 
-/// Lights toggle that works from the lock screen without opening the app.
-/// A real Toggle, so iOS flips it instantly on tap.
+/// Lights button that works from the lock screen without opening the app.
 private struct LightsButton: View {
     let on: Bool
 
     var body: some View {
-        Toggle(isOn: on, intent: ToggleLightsIntent()) {
+        Button(intent: ToggleLightsIntent(on: !on)) {
             Image(systemName: on ? "lightbulb.max.fill" : "lightbulb.fill")
                 .font(.system(size: 17, weight: .semibold))
                 .frame(width: 26, height: 26)
+                .foregroundStyle(on ? .black : .yellow)
         }
-        .toggleStyle(.button)
+        .buttonStyle(.borderedProminent)
         .buttonBorderShape(.circle)
-        .tint(.yellow)
-        .accessibilityLabel("Lights")
+        .tint(on ? .yellow : .white.opacity(0.18))
+        .accessibilityLabel(on ? "Turn lights off" : "Turn lights on")
     }
 }
 

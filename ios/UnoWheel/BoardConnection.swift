@@ -166,7 +166,11 @@ final class BoardConnection: NSObject {
         mirror.log = { [weak self] line in self?.record(line) }
         curfew.log = { [weak self] line in self?.record(line) }
         warmUpPushIdentity()
-        LightsBridge.handler = { [weak self] on in await self?.applyLights(on) }
+        LightsBridge.handler = { [weak self] on in
+            self?.record("lights from the Live Activity: \(on ? "on" : "off")")
+            await self?.applyLights(on)
+        }
+        LightsBridge.listen()
         mirrorTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
