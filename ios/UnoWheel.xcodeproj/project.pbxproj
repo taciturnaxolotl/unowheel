@@ -10,8 +10,10 @@
 		0FB10EAA342698143C911A8F /* RideMirror.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C9B5E4FF9BBCE1ABABAB685 /* RideMirror.swift */; };
 		1DBF9680D7DB454EBDB042E1 /* UnlockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3D6FFB153009A78C10A5037 /* UnlockView.swift */; };
 		2F6541157E3E6A1E3E60028E /* CurfewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 359B58DDDF56FA7D8A371421 /* CurfewView.swift */; };
+		388CB5BDE7013B409244EA43 /* Units.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3776326C41B56A1FCAFE19A /* Units.swift */; };
 		4723C5D87E93651C60964AC9 /* HeatmapOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 075E8D8877C52D4050929CD1 /* HeatmapOverlay.swift */; };
 		4BF6177B219B2F811DB20AB0 /* HeatRaster.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26A3D85D1BFF6BCA08B6DB8A /* HeatRaster.swift */; };
+		57C18446D2EE69080D6E98AA /* Units.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3776326C41B56A1FCAFE19A /* Units.swift */; };
 		5C4770095491B238CDD0D39F /* UnoWheelWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1229BEBEF3B7EB06E7DF2143 /* UnoWheelWidgets.swift */; };
 		5CE9C08648DE24811E07D573 /* ChargeRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42F2379A461866784708DD42 /* ChargeRecorder.swift */; };
 		5E9B6EEC55B6E7C7735BFAC8 /* BatteryWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C9A433C252BB5503D037ED /* BatteryWidget.swift */; };
@@ -21,6 +23,7 @@
 		6DA052936291834EFF123F23 /* UnoWheelWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 3BAEDA9FA11ED782C8FDDBA1 /* UnoWheelWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		7B35FBEB8E33EE81FF8DD05F /* OnewheelKit in Frameworks */ = {isa = PBXBuildFile; productRef = BF99CDA47937E74370783800 /* OnewheelKit */; };
 		8CBAE7CC81CB7602F2844780 /* SharedModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5932ED0A9794DC4CFEE7E7BD /* SharedModels.swift */; };
+		8D471F407C4F6646521EC0B0 /* OnewheelKit in Frameworks */ = {isa = PBXBuildFile; productRef = 51A6FAF3E90B623281033AB4 /* OnewheelKit */; };
 		95C5609AF2BEF8D6879FB5C5 /* WeatherLookup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 622187ECD39D6A4774F85DFC /* WeatherLookup.swift */; };
 		95D8A8F78F7D8FA510E78BA3 /* BoardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09FAB40A1A7E79280B636C47 /* BoardView.swift */; };
 		9F1D975C104D557EE8FD77D0 /* RideLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13A596EEF08C5A5A2BC58AF4 /* RideLiveActivity.swift */; };
@@ -87,6 +90,7 @@
 		A4B104B5E09107FDD9FA58D5 /* RidesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RidesView.swift; sourceTree = "<group>"; };
 		BFF5DA7D8A532510766EE31E /* LightsIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LightsIntent.swift; sourceTree = "<group>"; };
 		CDC21500C08EEF63278298BF /* RideStatsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideStatsView.swift; sourceTree = "<group>"; };
+		D3776326C41B56A1FCAFE19A /* Units.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Units.swift; sourceTree = "<group>"; };
 		EA6911E3150AAE3F32A51B38 /* BoardConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardConnection.swift; sourceTree = "<group>"; };
 		F3D6FFB153009A78C10A5037 /* UnlockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnlockView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -97,6 +101,14 @@
 			buildActionMask = 2147483647;
 			files = (
 				7B35FBEB8E33EE81FF8DD05F /* OnewheelKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8AF886600B2B85A4798B773C /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8D471F407C4F6646521EC0B0 /* OnewheelKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -117,6 +129,7 @@
 			children = (
 				BFF5DA7D8A532510766EE31E /* LightsIntent.swift */,
 				5932ED0A9794DC4CFEE7E7BD /* SharedModels.swift */,
+				D3776326C41B56A1FCAFE19A /* Units.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -206,6 +219,7 @@
 			buildConfigurationList = 6E41A6C5DF1FBA616EB38B90 /* Build configuration list for PBXNativeTarget "UnoWheelWidgets" */;
 			buildPhases = (
 				A504A35CF8CDD78416DA548B /* Sources */,
+				8AF886600B2B85A4798B773C /* Frameworks */,
 			);
 			buildRules = (
 			);
@@ -213,6 +227,7 @@
 			);
 			name = UnoWheelWidgets;
 			packageProductDependencies = (
+				51A6FAF3E90B623281033AB4 /* OnewheelKit */,
 			);
 			productName = UnoWheelWidgets;
 			productReference = 3BAEDA9FA11ED782C8FDDBA1 /* UnoWheelWidgets.appex */;
@@ -280,6 +295,7 @@
 				6A85E92DDC8E265C6B3F408B /* LightsIntent.swift in Sources */,
 				9F1D975C104D557EE8FD77D0 /* RideLiveActivity.swift in Sources */,
 				8CBAE7CC81CB7602F2844780 /* SharedModels.swift in Sources */,
+				388CB5BDE7013B409244EA43 /* Units.swift in Sources */,
 				5C4770095491B238CDD0D39F /* UnoWheelWidgets.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -303,6 +319,7 @@
 				CF745167EE55F7604F1554F7 /* RidesView.swift in Sources */,
 				BE04CF21B48CE8EE3B9E77E4 /* ScannerView.swift in Sources */,
 				6025C73120A6FEF4F83685A6 /* SharedModels.swift in Sources */,
+				57C18446D2EE69080D6E98AA /* Units.swift in Sources */,
 				ABBA1D2E6D2338A90F278298 /* UnlockStore.swift in Sources */,
 				1DBF9680D7DB454EBDB042E1 /* UnlockView.swift in Sources */,
 				F7E371F4E82070BCAB0AE6EC /* UnoWheelApp.swift in Sources */,
@@ -575,6 +592,10 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		51A6FAF3E90B623281033AB4 /* OnewheelKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OnewheelKit;
+		};
 		BF99CDA47937E74370783800 /* OnewheelKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OnewheelKit;

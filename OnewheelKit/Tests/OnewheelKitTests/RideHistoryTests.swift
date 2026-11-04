@@ -43,44 +43,69 @@ import Testing
         #expect(sections[3].rides.count == 2)
     }
 
-    @Test func curveSeparatesSpeedsWithinARide() {
+    @Test func speedBandsSeparateSpeedsWithinARide() {
         // 300 W at 10 km/h is 30 Wh/km; 300 W at 20 km/h is 15 Wh/km.
         var mixed = Self.ride(at: Self.date(11, 1, 12), kph: 10, watts: 300, seconds: 600)
-        let fast = Self.ride(at: Self.date(11, 1, 12, 11), kph: 20, watts: 300, seconds: 600)
-        mixed.points += fast.points
-        let curve = EfficiencyCurve(rides: [mixed])
-        #expect(curve.bands.count == 2)
-        #expect(abs(curve.bands[0].whPerKm - 30) < 0.5)
-        #expect(abs(curve.bands[1].whPerKm - 15) < 0.5)
-        #expect(curve.sweetSpot?.lowKPH == 20)
+        mixed.points += Self.ride(at: Self.date(11, 1, 12, 11), kph: 20, watts: 300, seconds: 600).points
+        let bands = Bands.bySpeed([mixed])
+        #expect(bands.rated.count == 2)
+        #expect(abs((bands.rated[0].whPerKm ?? 0) - 30) < 0.5)
+        #expect(abs((bands.rated[1].whPerKm ?? 0) - 15) < 0.5)
+        #expect(bands.cheapest?.low == 20)
+        // The empty bands between are filled, so time at each speed has no gaps.
+        #expect(bands.all.map(\.low) == [10, 12, 14, 16, 18, 20])
+        #expect(abs(bands.totalSeconds - 1200) < 2)
     }
 
-    @Test func curveCreditsRegenLikeTheRangeEstimate() {
+    @Test func speedBandsCreditRegenLikeTheRangeEstimate() {
         var ride = Self.ride(at: Self.date(11, 1, 12), kph: 15, watts: 300, seconds: 600)
         for i in ride.points.indices where i.isMultiple(of: 2) { ride.points[i].watts = -200 }
-        let band = EfficiencyCurve(rides: [ride]).bands.first
         // Half the time drawing 300 W, half putting back 200 W at a quarter credit.
-        #expect(abs((band?.whPerKm ?? 0) - (150 - 25) / 15) < 0.3)
+        #expect(abs((Bands.bySpeed([ride]).rated.first?.whPerKm ?? 0) - (150 - 25) / 15) < 0.3)
     }
 
-    @Test func curveSkipsCreepingAndThinBands() {
-        let slow = Self.ride(at: Self.date(11, 1, 12), kph: 2, watts: 200, seconds: 600)
+    @Test func creepingCountsAsTimeButNotEfficiency() {
+        let slow = Self.ride(at: Self.date(11, 1, 12), kph: 3, watts: 200, seconds: 600)
         let brief = Self.ride(at: Self.date(11, 1, 13), kph: 18, watts: 200, seconds: 30)
-        #expect(EfficiencyCurve(rides: [slow, brief]).bands.isEmpty)
+        let bands = Bands.bySpeed([slow, brief])
+        #expect(bands.rated.isEmpty)
+        #expect(abs(bands.all[0].seconds - 600) < 1)
     }
 
-    @Test func periodsFillEmptyDays() {
+    @Test func temperatureBandsUseTheAir() {
+        let rides = [4.0, 5.0, 20.0].enumerated().map { i, air -> Ride in
+            var r = Self.ride(at: Self.date(11, 1, 9 + i), kph: 15, watts: air < 10 ? 240 : 180, seconds: air < 10 ? 240 : 60)
+            r.weather = Weather(temperatureC: air, windKPH: 0, precipitationMM: 0)
+            return r
+        }
+        let bands = Bands.byTemperature(rides)
+        #expect(bands.all.map(\.low) == [3, 18])
+        #expect(bands.all[0].rides == 2)
+        #expect(abs((bands.all[0].whPerKm ?? 0) - 16) < 0.3)
+        // The warm ride alone is too little riding to rate.
+        #expect(bands.rated.map(\.low) == [3])
+    }
+
+    @Test func segmentsSkipPausesInTheRecording() {
+        let start = Self.date(11, 1, 12)
+        let points = [0.0, 1, 2, 30, 31, 31].map { RidePoint(time: start.addingTimeInterval($0), speedKPH: 10) }
+        // The 28 s pause and the duplicate timestamp are left out.
+        #expect(points.segments.map(\.seconds) == [1, 1, 1])
+        #expect(abs(points.wheelKm - 10 * 3 / 3600) < 1e-9)
+    }
+
+    @Test func periodsCountBackFromToday() {
         let rides = [Self.ride(at: Self.date(11, 1, 12), kph: 12), Self.ride(at: Self.date(11, 3, 12), kph: 12)]
-        let days = RidePeriod.periods(rides, by: .day, calendar: Self.eastern, through: Self.date(11, 3, 22))
-        #expect(days.map(\.rides) == [1, 0, 1])
-        #expect(abs(days[0].km - 0.2) < 0.01)
+        let days = RidePeriod.periods(rides, by: .day, count: 7, through: Self.date(11, 3, 22), calendar: Self.eastern)
+        #expect(days.count == 7)
+        #expect(days.suffix(3).map(\.rides) == [1, 0, 1])
+        #expect(abs(days[4].km - 0.2) < 0.01)
     }
 
     @Test func totalsWeightEfficiencyByDistance() {
         let short = Self.ride(at: Self.date(11, 1, 12), kph: 10, watts: 300, seconds: 120)
         let long = Self.ride(at: Self.date(11, 2, 12), kph: 20, watts: 300, seconds: 1200)
         let totals = RideTotals(rides: [short, long])
-        #expect(totals.rides == 2)
         #expect(totals.longest?.id == long.id)
         #expect(totals.fastest?.id == long.id)
         let expected = (30 * short.distanceKm + 15 * long.distanceKm) / (short.distanceKm + long.distanceKm)

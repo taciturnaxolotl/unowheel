@@ -1,6 +1,30 @@
 import CoreLocation
 import Foundation
+import Observation
 import OnewheelKit
+
+/// The air temperature near the phone, looked up every couple of hours.
+@MainActor
+@Observable
+final class OutdoorTemperature {
+    private(set) var celsius: Double?
+    @ObservationIgnored private var nextLookup = Date.distantPast
+
+    static let interval: TimeInterval = 2 * 3600
+    static let retryInterval: TimeInterval = 5 * 60
+
+    func refresh(near coordinate: @autoclosure () -> CLLocationCoordinate2D?, now: Date = .now) {
+        guard now >= nextLookup, let coordinate = coordinate() else { return }
+        nextLookup = now + Self.interval
+        Task {
+            guard let weather = await WeatherLookup.weather(at: coordinate, on: now) else {
+                nextLookup = now + Self.retryInterval
+                return
+            }
+            celsius = weather.temperatureC
+        }
+    }
+}
 
 /// Looks up past weather from Open-Meteo, which needs no key for
 /// non-commercial use and keeps hourly history for about three months.

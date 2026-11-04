@@ -1,113 +1,127 @@
 import Foundation
 
-/// How much energy each speed costs, pooled across every second of every
-/// ride. Per-ride averages blur a ride's fast and slow stretches together;
-/// this keeps them apart, so the curve shows where cruising gets expensive.
-public struct EfficiencyCurve: Equatable, Sendable {
-    public struct Band: Equatable, Sendable, Identifiable {
-        /// Lower edge of the band in km/h.
-        public let lowKPH: Double
-        public let widthKPH: Double
-        public let km: Double
-        public let seconds: TimeInterval
-        /// Pack energy, crediting regen the way the range estimate does.
-        public let whPerKm: Double
+/// One slice of a speed or temperature range, and the riding that fell in it.
+public struct Band: Equatable, Sendable, Identifiable {
+    public let low: Double
+    public let width: Double
+    public internal(set) var seconds: TimeInterval = 0
+    /// Distance with power readings, which is what `whPerKm` divides by.
+    public internal(set) var km = 0.0
+    /// Pack energy, crediting regen the way the range estimate does.
+    public internal(set) var wh = 0.0
+    public internal(set) var rides = 0
 
-        public var id: Double { lowKPH }
-        public var midKPH: Double { lowKPH + widthKPH / 2 }
-    }
+    public var id: Double { low }
+    public var mid: Double { low + width / 2 }
+    public var high: Double { low + width }
+    public var whPerKm: Double? { km > 0 ? max(0, wh) / km : nil }
+}
 
-    public let bands: [Band]
+/// Rides bucketed by speed or by temperature.
+public struct Bands: Equatable, Sendable {
+    public let all: [Band]
+    /// Less riding than this and a band's efficiency is noise.
+    let minimumKm: Double
 
-    public static let bandKPH = 2.0
-    /// Below this the board is creeping or balancing, and power goes to
-    /// staying upright rather than covering ground.
-    public static let minimumKPH = 4.0
-    /// A band needs this much riding before its number means anything.
-    public static let minimumBandKm = 0.3
+    /// Bands with enough riding to rate their efficiency.
+    public var rated: [Band] { all.filter { $0.km >= minimumKm } }
+    public var cheapest: Band? { rated.min { ($0.whPerKm ?? 0) < ($1.whPerKm ?? 0) } }
+    public var totalSeconds: TimeInterval { all.reduce(0) { $0 + $1.seconds } }
 
-    public init(rides: [Ride], bandKPH: Double = Self.bandKPH) {
-        var km: [Int: Double] = [:], wh: [Int: Double] = [:], seconds: [Int: TimeInterval] = [:]
+    public static let speedBandKPH = 2.0
+    public static let temperatureBandC = 3.0
+    /// Below this the board is creeping, and power goes to balancing rather than distance.
+    static let poweredMinimumKPH = 4.0
+    static let minimumSpeedBandKm = 0.3
+    static let minimumTemperatureBandKm = 0.5
+    static let minimumRideKm = 0.2
+
+    /// Every second ridden, pooled by speed, so a ride's fast and slow stretches stay apart.
+    public static func bySpeed(_ rides: [Ride], width: Double = speedBandKPH) -> Bands {
+        var bands: [Int: Band] = [:]
         for ride in rides {
-            for (point, next) in zip(ride.points, ride.points.dropFirst()) {
-                guard let watts = point.watts, point.speedKPH >= Self.minimumKPH else { continue }
-                let gap = next.time.timeIntervalSince(point.time)
-                guard gap > 0, gap < 10 else { continue }
-                let band = Int(point.speedKPH / bandKPH)
-                km[band, default: 0] += point.speedKPH * gap / 3600
-                wh[band, default: 0] += (watts < 0 ? watts * RangeEstimator.regenCredit : watts) * gap / 3600
-                seconds[band, default: 0] += gap
+            for (point, seconds) in ride.points.segments where point.speedKPH >= Ride.movingKPH {
+                let index = Int((point.speedKPH / width).rounded(.down))
+                var band = bands[index] ?? Band(low: Double(index) * width, width: width)
+                band.seconds += seconds
+                if let watts = point.watts, point.speedKPH >= poweredMinimumKPH {
+                    band.km += point.speedKPH * seconds / 3600
+                    band.wh += RangeEstimator.packWatts(watts) * seconds / 3600
+                }
+                bands[index] = band
             }
         }
-        bands = km.keys.sorted().compactMap { band in
-            guard let distance = km[band], distance >= Self.minimumBandKm else { return nil }
-            return Band(lowKPH: Double(band) * bandKPH, widthKPH: bandKPH, km: distance,
-                        seconds: seconds[band] ?? 0, whPerKm: max(0, wh[band] ?? 0) / distance)
-        }
+        guard let low = bands.keys.min(), let high = bands.keys.max() else { return Bands(all: [], minimumKm: minimumSpeedBandKm) }
+        return Bands(all: (low...high).map { bands[$0] ?? Band(low: Double($0) * width, width: width) },
+                     minimumKm: minimumSpeedBandKm)
     }
 
-    /// The cheapest band to cruise in.
-    public var sweetSpot: Band? { bands.min { $0.whPerKm < $1.whPerKm } }
+    /// Whole rides, by the air temperature they started in.
+    public static func byTemperature(_ rides: [Ride], width: Double = temperatureBandC) -> Bands {
+        var bands: [Int: Band] = [:]
+        for ride in rides where ride.distanceKm >= minimumRideKm {
+            guard let rate = ride.packWhPerKm, let temperature = ride.airTemperatureC else { continue }
+            let index = Int((temperature / width).rounded(.down))
+            var band = bands[index] ?? Band(low: Double(index) * width, width: width)
+            band.km += ride.distanceKm
+            band.wh += rate * ride.distanceKm
+            band.rides += 1
+            bands[index] = band
+        }
+        return Bands(all: bands.keys.sorted().compactMap { bands[$0] }, minimumKm: minimumTemperatureBandKm)
+    }
 }
 
 /// Lifetime numbers across a set of rides.
 public struct RideTotals: Equatable, Sendable {
-    public let rides: Int
     public let km: Double
     public let movingTime: TimeInterval
     public let energyWh: Double
     public let climbM: Double
-    public let topSpeedKPH: Double
     /// Distance-weighted, so a long ride counts for more than a hop across campus.
     public let packWhPerKm: Double?
     public let longest: Ride?
     public let fastest: Ride?
     public let mostClimbing: Ride?
 
-    public init(rides list: [Ride]) {
-        rides = list.count
-        km = list.reduce(0) { $0 + $1.distanceKm }
-        movingTime = list.reduce(0) { $0 + $1.movingTime }
-        energyWh = list.reduce(0) { $0 + $1.energyWh }
-        climbM = list.reduce(0) { $0 + ($1.elevationGainM ?? 0) }
-        topSpeedKPH = list.map(\.topSpeedKPH).max() ?? 0
-        longest = list.max { $0.distanceKm < $1.distanceKm }
-        fastest = list.max { $0.topSpeedKPH < $1.topSpeedKPH }
-        mostClimbing = list.filter { ($0.elevationGainM ?? 0) > 0 }.max { ($0.elevationGainM ?? 0) < ($1.elevationGainM ?? 0) }
-        let powered = list.filter { $0.packWhPerKm != nil }
-        let poweredKm = powered.reduce(0) { $0 + $1.distanceKm }
-        packWhPerKm = poweredKm > 0 ? powered.reduce(0) { $0 + ($1.packWhPerKm ?? 0) * $1.distanceKm } / poweredKm : nil
+    public init(rides: [Ride]) {
+        km = rides.reduce(0) { $0 + $1.distanceKm }
+        movingTime = rides.reduce(0) { $0 + $1.movingTime }
+        energyWh = rides.reduce(0) { $0 + $1.energyWh }
+        climbM = rides.reduce(0) { $0 + ($1.elevationGainM ?? 0) }
+        longest = rides.max { $0.distanceKm < $1.distanceKm }
+        fastest = rides.max { $0.topSpeedKPH < $1.topSpeedKPH }
+        mostClimbing = rides.filter { ($0.elevationGainM ?? 0) > 0 }.max { ($0.elevationGainM ?? 0) < ($1.elevationGainM ?? 0) }
+        let powered = rides.compactMap { ride in ride.packWhPerKm.map { (rate: $0, km: ride.distanceKm) } }
+        let poweredKm = powered.reduce(0) { $0 + $1.km }
+        packWhPerKm = poweredKm > 0 ? powered.reduce(0) { $0 + $1.rate * $1.km } / poweredKm : nil
     }
 
     public var averageKPH: Double { movingTime > 0 ? km / (movingTime / 3600) : 0 }
 }
 
-/// Distance ridden in each calendar day or week, oldest first, with empty
-/// periods filled in so a chart shows the gaps.
+/// Distance ridden in one calendar period.
 public struct RidePeriod: Equatable, Sendable, Identifiable {
     public let start: Date
     public let km: Double
     public let rides: Int
     public var id: Date { start }
 
-    public static func periods(_ rides: [Ride], by component: Calendar.Component, calendar: Calendar = .current, through end: Date = .now) -> [RidePeriod] {
-        guard let first = rides.map(\.startedAt).min() else { return [] }
-        let grouped = Dictionary(grouping: rides) { calendar.dateInterval(of: component, for: $0.startedAt)?.start ?? $0.startedAt }
-        guard var cursor = calendar.dateInterval(of: component, for: first)?.start else { return [] }
-        let last = max(end, rides.map(\.startedAt).max() ?? end)
-        var periods: [RidePeriod] = []
-        while cursor <= last {
-            let group = grouped[cursor] ?? []
-            periods.append(RidePeriod(start: cursor, km: group.reduce(0) { $0 + $1.distanceKm }, rides: group.count))
-            guard let next = calendar.date(byAdding: component, value: 1, to: cursor) else { break }
-            cursor = next
+    /// The last `count` periods up to `end`, oldest first, empty ones included.
+    public static func periods(_ rides: [Ride], by component: Calendar.Component, count: Int,
+                               through end: Date = .now, calendar: Calendar = .current) -> [RidePeriod] {
+        guard let last = calendar.dateInterval(of: component, for: end)?.start else { return [] }
+        let dated = rides.compactMap { ride in calendar.dateInterval(of: component, for: ride.startedAt).map { ($0.start, ride) } }
+        let grouped = Dictionary(grouping: dated, by: \.0).mapValues { $0.map(\.1) }
+        return (0..<count).reversed().compactMap { back in
+            guard let start = calendar.date(byAdding: component, value: -back, to: last) else { return nil }
+            let group = grouped[start] ?? []
+            return RidePeriod(start: start, km: group.reduce(0) { $0 + $1.distanceKm }, rides: group.count)
         }
-        return periods
     }
 }
 
-/// Rides split into list sections: one per day for the past week, then one
-/// per month, so a busy history isn't one endless list.
+/// Rides split into list sections: one per day for the past week, then one per month.
 public struct RideSection: Equatable, Sendable, Identifiable {
     public enum Period: Hashable, Sendable {
         case today, yesterday
@@ -119,20 +133,18 @@ public struct RideSection: Equatable, Sendable, Identifiable {
 
     public let period: Period
     /// Newest first.
-    public let rides: [Ride]
+    public internal(set) var rides: [Ride]
 
     public var id: Period { period }
     public var km: Double { rides.reduce(0) { $0 + $1.distanceKm } }
 
-    /// Days this close get their own section.
     static let dailyDays = 7
 
     public static func sections(_ rides: [Ride], now: Date = .now, calendar: Calendar = .current) -> [RideSection] {
         let today = calendar.startOfDay(for: now)
         func period(_ ride: Ride) -> Period {
             let day = calendar.startOfDay(for: ride.startedAt)
-            let daysAgo = calendar.dateComponents([.day], from: day, to: today).day ?? 0
-            switch daysAgo {
+            switch calendar.dateComponents([.day], from: day, to: today).day ?? 0 {
             case ...0: return .today
             case 1: return .yesterday
             case ..<dailyDays: return .day(day)
@@ -142,8 +154,8 @@ public struct RideSection: Equatable, Sendable, Identifiable {
         var sections: [RideSection] = []
         for ride in rides.sorted(by: { $0.startedAt > $1.startedAt }) {
             let key = period(ride)
-            if let last = sections.last, last.period == key {
-                sections[sections.count - 1] = RideSection(period: key, rides: last.rides + [ride])
+            if sections.last?.period == key {
+                sections[sections.count - 1].rides.append(ride)
             } else {
                 sections.append(RideSection(period: key, rides: [ride]))
             }
@@ -152,70 +164,15 @@ public struct RideSection: Equatable, Sendable, Identifiable {
     }
 }
 
-/// Time spent at each speed while moving, with empty bands filled in.
-public struct SpeedProfile: Equatable, Sendable {
-    public struct Band: Equatable, Sendable, Identifiable {
-        public let lowKPH: Double
-        public let widthKPH: Double
-        public let seconds: TimeInterval
+/// Everything the Stats screen shows, worked out once per set of rides.
+public struct RideStats: Equatable, Sendable {
+    public let totals: RideTotals
+    public let speed: Bands
+    public let temperature: Bands
 
-        public var id: Double { lowKPH }
-        public var midKPH: Double { lowKPH + widthKPH / 2 }
-    }
-
-    public let bands: [Band]
-    public var totalSeconds: TimeInterval { bands.reduce(0) { $0 + $1.seconds } }
-
-    public init(rides: [Ride], bandKPH: Double = EfficiencyCurve.bandKPH) {
-        var seconds: [Int: TimeInterval] = [:]
-        for ride in rides {
-            for (point, next) in zip(ride.points, ride.points.dropFirst()) where point.speedKPH >= Ride.movingKPH {
-                let gap = next.time.timeIntervalSince(point.time)
-                guard gap > 0, gap < 10 else { continue }
-                seconds[Int(point.speedKPH / bandKPH), default: 0] += gap
-            }
-        }
-        guard let low = seconds.keys.min(), let high = seconds.keys.max() else {
-            bands = []
-            return
-        }
-        bands = (low...high).map { Band(lowKPH: Double($0) * bandKPH, widthKPH: bandKPH, seconds: seconds[$0] ?? 0) }
-    }
-}
-
-/// Pack energy per distance for rides grouped by the air temperature they
-/// started in. Cold cells sag and the range shrinks with them.
-public struct TemperatureEfficiency: Equatable, Sendable {
-    public struct Band: Equatable, Sendable, Identifiable {
-        public let lowC: Double
-        public let widthC: Double
-        public let rides: Int
-        public let km: Double
-        public let whPerKm: Double
-
-        public var id: Double { lowC }
-        public var midC: Double { lowC + widthC / 2 }
-    }
-
-    public let bands: [Band]
-
-    public static let bandC = 3.0
-    static let minimumRideKm = 0.2
-    static let minimumBandKm = 0.5
-
-    public init(rides: [Ride], bandC: Double = Self.bandC) {
-        var km: [Int: Double] = [:], wh: [Int: Double] = [:], count: [Int: Int] = [:]
-        for ride in rides where ride.distanceKm >= Self.minimumRideKm {
-            guard let rate = ride.packWhPerKm, let temperature = ride.airTemperatureC else { continue }
-            let band = Int((temperature / bandC).rounded(.down))
-            km[band, default: 0] += ride.distanceKm
-            wh[band, default: 0] += rate * ride.distanceKm
-            count[band, default: 0] += 1
-        }
-        bands = km.keys.sorted().compactMap { band in
-            guard let distance = km[band], distance >= Self.minimumBandKm else { return nil }
-            return Band(lowC: Double(band) * bandC, widthC: bandC, rides: count[band] ?? 0, km: distance,
-                        whPerKm: (wh[band] ?? 0) / distance)
-        }
+    public init(rides: [Ride], speedBandKPH: Double = Bands.speedBandKPH, temperatureBandC: Double = Bands.temperatureBandC) {
+        totals = RideTotals(rides: rides)
+        speed = Bands.bySpeed(rides, width: speedBandKPH)
+        temperature = Bands.byTemperature(rides, width: temperatureBandC)
     }
 }

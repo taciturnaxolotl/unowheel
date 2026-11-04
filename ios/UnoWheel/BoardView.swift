@@ -198,9 +198,9 @@ struct BoardView: View {
                 } else if let km = connection.rangeKm {
                     // Offline there's no speed; range is what you want to know.
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(distance(km: km, decimals: km < 16 ? 1 : 0)?.split(separator: " ").first.map(String.init) ?? "–")
+                        Text(units.shortDistance(km).split(separator: " ").first.map(String.init) ?? "–")
                             .font(.system(size: 64, weight: .semibold, design: .rounded).monospacedDigit())
-                        Text("\(useMetric ? "km" : "mi") left")
+                        Text("\(units.distanceUnit) left")
                             .font(.headline)
                             .foregroundStyle(.secondary)
                     }
@@ -213,7 +213,7 @@ struct BoardView: View {
                 Divider()
                 HStack(alignment: .firstTextBaseline) {
                     Label {
-                        Text("\(distance(km: km, decimals: km < 16 ? 1 : 0) ?? "") left")
+                        Text("\(units.shortDistance(km)) left")
                             .font(.headline.monospacedDigit())
                             .contentTransition(.numericText())
                     } icon: {
@@ -235,8 +235,6 @@ struct BoardView: View {
 
     private var chargingCard: some View {
         let session = connection.chargeSession
-        let seconds = session?.secondsToFull(packWattHours: t.model.packWattHours)
-        let toDone = session?.secondsToDone(packWattHours: t.model.packWattHours)
         return VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -244,36 +242,7 @@ struct BoardView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.green)
                         .symbolEffect(.pulse, options: .repeating)
-                    if connection.isToppingOff {
-                        if session?.isDone == true {
-                            Text("Full").font(.system(size: 44, weight: .semibold, design: .rounded))
-                            Text("The charger has finished topping off.")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        } else if let toDone, toDone > 0 {
-                            Text(Self.duration(toDone))
-                                .font(.system(size: 44, weight: .semibold, design: .rounded).monospacedDigit())
-                                .contentTransition(.numericText())
-                            Text("topping off, full about \(Date.now.addingTimeInterval(toDone).formatted(date: .omitted, time: .shortened))")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        } else {
-                            Text("Topping off")
-                                .font(.system(size: 36, weight: .semibold, design: .rounded))
-                        }
-                    } else if let seconds, seconds > 0 {
-                        Text(Self.duration(seconds))
-                            .font(.system(size: 44, weight: .semibold, design: .rounded).monospacedDigit())
-                            .contentTransition(.numericText())
-                        Text(toDone.map { "to 90% at \(Date.now.addingTimeInterval(seconds).formatted(date: .omitted, time: .shortened)), full about \(Date.now.addingTimeInterval($0).formatted(date: .omitted, time: .shortened))" }
-                             ?? "to 90%, about \(Date.now.addingTimeInterval(seconds).formatted(date: .omitted, time: .shortened))")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    } else if t.batteryPercent == 100 {
-                        Text("Full").font(.system(size: 44, weight: .semibold, design: .rounded))
-                    } else {
-                        Text("Charging").font(.title2.weight(.semibold)).foregroundStyle(.secondary)
-                    }
+                    chargeEstimate(connection.chargePhase)
                 }
                 Spacer()
                 BatteryRing(percent: t.batteryPercent ?? 0, tint: .green)
@@ -294,10 +263,34 @@ struct BoardView: View {
         .background(.fill.tertiary, in: .rect(cornerRadius: 24))
     }
 
-    static func duration(_ seconds: TimeInterval) -> String {
-        let minutes = Int((seconds / 60).rounded(.up))
-        return minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h \(minutes % 60)m"
+    @ViewBuilder private func chargeEstimate(_ phase: ChargePhase) -> some View {
+        switch phase {
+        case .full:
+            countdown("Full", detail: "The charger has finished topping off.")
+        case let .toppingOff(fullAt?):
+            countdown(Units.duration(fullAt.timeIntervalSinceNow, rounding: .up), detail: "topping off, full about \(Self.clock(fullAt))")
+        case .toppingOff:
+            countdown("Topping off", detail: nil)
+        case let .bulk(ninetyAt?, fullAt):
+            countdown(Units.duration(ninetyAt.timeIntervalSinceNow, rounding: .up),
+                      detail: "to 90% at \(Self.clock(ninetyAt))" + (fullAt.map { ", full about \(Self.clock($0))" } ?? ""))
+        case .bulk:
+            Text("Charging").font(.title2.weight(.semibold)).foregroundStyle(.secondary)
+        }
     }
+
+    private func countdown(_ value: String, detail: String?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(value)
+                .font(.system(size: 44, weight: .semibold, design: .rounded).monospacedDigit())
+                .contentTransition(.numericText())
+            if let detail {
+                Text(detail).font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private static func clock(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
 
     private func errorBanner(_ error: BoardErrorCode) -> some View {
         HStack(alignment: .top, spacing: 12) {
@@ -446,19 +439,17 @@ struct BoardView: View {
                 Stat(t.isRegenerating ? "Regen" : "Current", t.currentAmps.map { String(format: "%.1f A", abs($0)) },
                      icon: t.isRegenerating ? "arrow.uturn.backward" : "arrow.forward")
             }
-            Stat("Motor", temperature(t.motorTemperatureC), icon: "thermometer.medium")
-            Stat("Controller", temperature(t.controllerTemperatureC), icon: "cpu")
-            Stat("Battery temp", temperature(t.batteryTemperatureC), icon: "battery.100")
-            Stat("Trip", distance(km: t.tripKilometres), icon: "point.topleft.down.to.point.bottomright.curvepath")
+            Stat("Motor", t.motorTemperatureC.map(units.temperatureLabel), icon: "thermometer.medium")
+            Stat("Controller", t.controllerTemperatureC.map(units.temperatureLabel), icon: "cpu")
+            Stat("Battery temp", t.batteryTemperatureC.map(units.temperatureLabel), icon: "battery.100")
+            Stat("Trip", t.tripKilometres.map(units.distance), icon: "point.topleft.down.to.point.bottomright.curvepath")
             Stat("Trip used", t.tripAmpHours.map { String(format: "%.2f Ah", $0) }, icon: "minus.circle")
             Stat("Trip regen", t.tripRegenAmpHours.map { String(format: "%.2f Ah", $0) }, icon: "plus.circle")
-            Stat("Lifetime", t.lifetimeMiles.map { useMetric ? "\(Int(Double($0) * 1.60934)) km" : "\($0) mi" }, icon: "road.lanes")
+            Stat("Lifetime", t.lifetimeMiles.map(units.lifetime), icon: "road.lanes")
             if connection.isLive {
                 Stat("Pitch", t.pitch.map { String(format: "%.1f°", $0) }, icon: "angle")
             }
-            Stat("Efficiency", connection.range.whPerKm.map {
-                useMetric ? String(format: "%.1f Wh/km", $0) : String(format: "%.1f Wh/mi", $0 * 1.60934)
-            }, icon: "leaf")
+            Stat("Efficiency", connection.range.whPerKm.map(units.efficiency), icon: "leaf")
         }
     }
 
@@ -513,16 +504,9 @@ struct BoardView: View {
         }
     }
 
-    private func temperature(_ celsius: Int?) -> String? {
-        guard let celsius else { return nil }
-        return useMetric ? "\(celsius) °C" : "\(Int((Double(celsius) * 9 / 5 + 32).rounded())) °F"
-    }
+    private var units: Units { Units(metric: useMetric) }
 
-    private func distance(km: Double?, decimals: Int = 2) -> String? {
-        guard let km else { return nil }
-        let value = useMetric ? km : km * 0.621371
-        return String(format: "%.\(decimals)f %@", value, useMetric ? "km" : "mi")
-    }
+
 }
 
 /// Battery percentage over the charging session.

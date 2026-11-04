@@ -1,20 +1,34 @@
 import Foundation
 
-/// Follows one charging session and estimates when the board will say 100%.
+/// Where a charge is, and when the next milestone should arrive.
 ///
-/// Measured on a 5208 Pint: the charger holds about 3.1 A (190 W) and the
-/// percentage climbs linearly at about 28 s per point. At about 88% the
-/// pack reaches 63 V (4.2 V per cell), the charger switches to constant
-/// voltage, and the board jumps straight to 99-100%. It keeps charging
-/// for 30+ minutes after that while the power tapers from ~150 W to ~20 W.
-/// So "100%" arrives at the start of the taper. The estimate stops at the
-/// jump, which is also when the board passes 90%: past that point the cells
-/// gain little for a lot of waiting.
-///
-/// The taper after the jump is close to exponential: about 150 W falling
-/// by a factor of e every 8.5 minutes, down to a trickle of 3-6 W after
-/// half an hour. That tail is roughly a tenth of the pack, so the charge
-/// is done when the taper finishes, not when the board says 100%.
+/// Measured on a 5208 Pint with its 190 W charger: the percentage climbs
+/// steadily until about 88%, then jumps to 99-100% as the charger switches
+/// to constant voltage. Power then decays exponentially from about 150 W
+/// to a trickle over half an hour, which is roughly a tenth of the pack.
+public enum ChargePhase: Codable, Hashable, Sendable {
+    /// Constant current, counting up toward the jump.
+    case bulk(ninetyAt: Date?, fullAt: Date?)
+    /// Past the jump: the board reads 99-100% while the charger tapers.
+    case toppingOff(fullAt: Date?)
+    /// The charger is trickling; unplugging loses nothing.
+    case full
+
+    /// What the percentage alone says, when there's no session to measure.
+    public init(percent: Int?) {
+        self = (percent ?? 0) >= ChargeSession.jumpPercent ? .toppingOff(fullAt: nil) : .bulk(ninetyAt: nil, fullAt: nil)
+    }
+
+    public func mapDates(_ transform: (Date) -> Date) -> ChargePhase {
+        switch self {
+        case let .bulk(ninetyAt, fullAt): .bulk(ninetyAt: ninetyAt.map(transform), fullAt: fullAt.map(transform))
+        case let .toppingOff(fullAt): .toppingOff(fullAt: fullAt.map(transform))
+        case .full: .full
+        }
+    }
+}
+
+/// Follows one charging session and learns how fast this board charges.
 public struct ChargeSession: Codable, Equatable, Sendable, Identifiable {
     public struct Sample: Codable, Equatable, Sendable, Identifiable {
         public let date: Date
@@ -41,18 +55,19 @@ public struct ChargeSession: Codable, Equatable, Sendable, Identifiable {
     /// Where the board stops counting up and jumps to 100%.
     static let jumpPercent = 88
 
-    /// Below this the charger is only trickling; the cells are as full as
-    /// they will get. About C/20 for a Pint pack.
-    public static let doneWatts = 8.0
-    /// Power at the start of the taper, right after the jump.
+    /// Below this the charger is only trickling, about C/20 for a Pint pack.
+    static let doneWatts = 8.0
+    /// Power right after the jump, with the Pint's 190 W charger.
     static let taperStartWatts = 150.0
     /// The taper's decay time, measured on a 5208 Pint.
     static let defaultTaperSeconds = 510.0
-    /// Readings this low are quantised into steps of a few watts, too
-    /// coarse to fit the decay.
+    /// Lower readings come in steps of a few watts, too coarse to fit.
     static let taperFitMinimumWatts = 12.0
+    static let taperFitMinimumSamples = 5
     static let taperFitMinimumSeconds: TimeInterval = 240
-    /// How far back to average the charge power, which wobbles sample to sample.
+    /// Fits outside this are noise, not a taper.
+    static let plausibleTaperSeconds: ClosedRange<TimeInterval> = 120...1800
+    /// Charge power wobbles sample to sample, so average this far back.
     static let recentWattsWindow: TimeInterval = 90
 
     public init(id: UUID = UUID(), startedAt: Date = .now, board: String? = nil,
@@ -106,13 +121,6 @@ public struct ChargeSession: Codable, Equatable, Sendable, Identifiable {
 
     public var isMeasured: Bool { measuredSecondsPerPercent != nil }
 
-    /// Past the jump the board reads 99-100% while the charger tapers.
-    /// Charge power gets small and noisy there, so the percentage alone
-    /// decides; the charging bit says whether the charger is still on.
-    public static func isToppingOff(percent: Int?, watts: Double? = nil) -> Bool {
-        (percent ?? 0) >= jumpPercent
-    }
-
     /// Average charge power over the session.
     public var averageWatts: Double? {
         let watts = samples.compactMap(\.watts)
@@ -120,7 +128,8 @@ public struct ChargeSession: Codable, Equatable, Sendable, Identifiable {
         return watts.reduce(0, +) / Double(watts.count)
     }
 
-    public func secondsToFull(packWattHours: Double) -> TimeInterval? {
+    /// Seconds until the jump to 99-100%, nil once past it.
+    func secondsToJump(packWattHours: Double) -> TimeInterval? {
         guard let percent = latestPercent, percent < Self.jumpPercent else { return nil }
         let perPercent: Double
         if let measured = measuredSecondsPerPercent ?? typicalSecondsPerPercent {
@@ -133,48 +142,45 @@ public struct ChargeSession: Codable, Equatable, Sendable, Identifiable {
         return Double(max(1, Self.jumpPercent - percent)) * perPercent
     }
 
-    /// The taper's decay time on this charge: a least-squares fit of log
-    /// power against time while topping off.
-    var measuredTaperSeconds: Double? {
-        let taper = samples.filter { $0.percent >= Self.jumpPercent && ($0.watts ?? 0) >= Self.taperFitMinimumWatts }
-        guard taper.count >= 5, let first = taper.first, let last = taper.last,
+    /// The taper's decay time on this charge, fitted to log power over time.
+    public var measuredTaperSeconds: Double? {
+        let taper = samples.compactMap { sample -> (date: Date, watts: Double)? in
+            guard sample.percent >= Self.jumpPercent, let watts = sample.watts, watts >= Self.taperFitMinimumWatts else { return nil }
+            return (sample.date, watts)
+        }
+        guard taper.count >= Self.taperFitMinimumSamples, let first = taper.first, let last = taper.last,
               last.date.timeIntervalSince(first.date) >= Self.taperFitMinimumSeconds else { return nil }
         let xs = taper.map { $0.date.timeIntervalSince(first.date) }
-        let ys = taper.map { log($0.watts ?? 1) }
+        let ys = taper.map { log($0.watts) }
         let meanX = xs.reduce(0, +) / Double(xs.count), meanY = ys.reduce(0, +) / Double(ys.count)
         let sxx = xs.reduce(0) { $0 + ($1 - meanX) * ($1 - meanX) }
         let sxy = zip(xs, ys).reduce(0) { $0 + ($1.0 - meanX) * ($1.1 - meanY) }
         guard sxx > 0, sxy < 0 else { return nil }
         let seconds = -sxx / sxy
-        return (120...1800).contains(seconds) ? seconds : nil
+        return Self.plausibleTaperSeconds.contains(seconds) ? seconds : nil
     }
 
     var taperSeconds: Double { measuredTaperSeconds ?? typicalTaperSeconds ?? Self.defaultTaperSeconds }
 
-    /// Charge power averaged over the last minute and a half.
     var recentWatts: Double? {
         guard let last = samples.last else { return nil }
         let recent = samples.filter { last.date.timeIntervalSince($0.date) <= Self.recentWattsWindow }.compactMap(\.watts)
         return recent.isEmpty ? nil : recent.reduce(0, +) / Double(recent.count)
     }
 
-    /// Time until the charger is down to a trickle and the pack is truly
-    /// full. Before the jump this adds a whole taper to the time to 90%.
-    public func secondsToDone(packWattHours: Double) -> TimeInterval? {
-        guard let percent = latestPercent else { return nil }
-        let taper = taperSeconds
-        if percent < Self.jumpPercent {
-            guard let toJump = secondsToFull(packWattHours: packWattHours) else { return nil }
-            return toJump + taper * log(Self.taperStartWatts / Self.doneWatts)
-        }
-        guard let watts = recentWatts else { return nil }
-        guard watts > Self.doneWatts else { return 0 }
-        return taper * log(min(watts, Self.taperStartWatts) / Self.doneWatts)
+    /// Seconds for the taper to fall from `watts` to a trickle.
+    func taperRemaining(from watts: Double) -> TimeInterval {
+        taperSeconds * log(max(Self.doneWatts, min(watts, Self.taperStartWatts)) / Self.doneWatts)
     }
 
-    /// The charger has finished tapering, so unplugging loses nothing.
-    public var isDone: Bool {
-        guard let percent = latestPercent, percent >= Self.jumpPercent, let watts = recentWatts else { return false }
-        return watts <= Self.doneWatts
+    public func phase(packWattHours: Double, now: Date = .now) -> ChargePhase {
+        guard let percent = latestPercent else { return ChargePhase(percent: nil) }
+        if percent < Self.jumpPercent {
+            let toJump = secondsToJump(packWattHours: packWattHours)
+            return .bulk(ninetyAt: toJump.map { now + $0 },
+                         fullAt: toJump.map { now + $0 + taperRemaining(from: Self.taperStartWatts) })
+        }
+        guard let watts = recentWatts else { return .toppingOff(fullAt: nil) }
+        return watts <= Self.doneWatts ? .full : .toppingOff(fullAt: now + taperRemaining(from: watts))
     }
 }

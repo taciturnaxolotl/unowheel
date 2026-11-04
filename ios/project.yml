@@ -57,6 +57,8 @@ targets:
           - Info.plist
           - UnoWheelWidgets.entitlements
       - Shared
+    dependencies:
+      - package: OnewheelKit
     entitlements:
       path: Widgets/UnoWheelWidgets.entitlements
       properties:

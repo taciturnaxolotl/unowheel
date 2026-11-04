@@ -44,9 +44,7 @@ final class CurfewWatch {
     }
 
     /// Call once a second with the ride's latest fix; nil when no ride is on.
-    /// A ringing alarm is never stopped from here: only you stop it. A ride
-    /// can end on a dropped connection, and fixes wander, neither of which
-    /// means you've made it home.
+    /// Never stops a ringing alarm: a dropped ride or a wandering fix doesn't mean you're home.
     func update(location: CLLocation?, now: Date = .now) {
         guard let location else {
             route = nil
@@ -62,12 +60,12 @@ final class CurfewWatch {
         refreshRoute(from: here, now: now)
         if status.hasSlack {
             if slackSince == nil { slackSince = now }
-            if let since = slackSince, now.timeIntervalSince(since) >= Self.slackHold { sounded = [] }
+            if let since = slackSince, now.timeIntervalSince(since) >= Self.slackHold, !sounded.isEmpty { sounded = [] }
         } else {
             slackSince = nil
         }
         if let warning = status.warning, sounded.insert(warning).inserted {
-            Task { await alert.sound(status) }
+            alert.sound(status)
         }
     }
 

@@ -115,15 +115,14 @@ public struct Ride: Codable, Identifiable, Equatable, Sendable {
 
     /// Below this the board is standing still, or being carried.
     public static let movingKPH = 2.0
+    /// A longer wait between samples is the recording pausing, not riding.
+    public static let maxSampleGap: TimeInterval = 10
 
     public var topSpeedKPH: Double { points.map(\.speedKPH).max() ?? 0 }
 
     /// Time spent above walking pace.
     public var movingTime: TimeInterval {
-        zip(points, points.dropFirst()).reduce(0) { total, pair in
-            let gap = pair.1.time.timeIntervalSince(pair.0.time)
-            return pair.0.speedKPH >= Self.movingKPH && gap < 10 ? total + gap : total
-        }
+        points.segments.reduce(0) { $0 + ($1.point.speedKPH >= Self.movingKPH ? $1.seconds : 0) }
     }
 
     public var gpsKm: Double { points.gpsKm }
@@ -251,10 +250,8 @@ public struct Ride: Codable, Identifiable, Equatable, Sendable {
     public var maxControllerTempC: Int? { points.compactMap(\.controllerTempC).max() }
 
     private func integrateWatts(_ transform: (Double) -> Double) -> Double {
-        zip(points, points.dropFirst()).reduce(0) { total, pair in
-            guard let watts = pair.0.watts else { return total }
-            let gap = pair.1.time.timeIntervalSince(pair.0.time)
-            return gap < 10 ? total + transform(watts) * gap / 3600 : total
+        points.segments.reduce(0) { total, segment in
+            segment.point.watts.map { total + transform($0) * segment.seconds / 3600 } ?? total
         }
     }
 
@@ -336,6 +333,14 @@ func greatCircleMeters(_ lat1: Double, _ lon1: Double, _ lat2: Double, _ lon2: D
 }
 
 extension Collection where Element == RidePoint {
+    /// Each sample with the time until the next, skipping pauses in the recording.
+    public var segments: some Sequence<(point: RidePoint, seconds: TimeInterval)> {
+        zip(self, dropFirst()).lazy.compactMap { point, next in
+            let seconds = next.time.timeIntervalSince(point.time)
+            return seconds > 0 && seconds < Ride.maxSampleGap ? (point, seconds) : nil
+        }
+    }
+
     public var gpsKm: Double {
         let located = filter(\.hasLocation)
         return zip(located, located.dropFirst()).reduce(0) { $0 + Ride.haversineKm($1.0, $1.1) }
@@ -343,9 +348,6 @@ extension Collection where Element == RidePoint {
 
     /// Distance from wheel speed over time; matches the odometer within a couple of percent.
     public var wheelKm: Double {
-        zip(self, dropFirst()).reduce(0) { total, pair in
-            let gap = pair.1.time.timeIntervalSince(pair.0.time)
-            return gap < 10 ? total + pair.0.speedKPH * gap / 3600 : total
-        }
+        segments.reduce(0) { $0 + $1.point.speedKPH * $1.seconds / 3600 }
     }
 }

@@ -1,4 +1,5 @@
 import ActivityKit
+import OnewheelKit
 import AppIntents
 import SwiftUI
 import WidgetKit
@@ -39,10 +40,8 @@ struct RideLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     if state.state == .charging {
-                        if let full = state.fullAt, full > .now {
-                            Text("90% in \(Text(timerInterval: Date.now...full, countsDown: true))")
-                                .font(.callout.monospacedDigit())
-                        }
+                        ChargeCountdown(phase: state.chargePhase)
+                            .font(.callout.monospacedDigit())
                     } else {
                         HStack(spacing: 12) {
                             if !state.rideDistance.isEmpty {
@@ -236,18 +235,25 @@ private struct LockScreenRide: View {
 
     private func mainLine(_ state: RideAttributes.ContentState) -> String {
         if state.state == .charging {
-            if state.toppingOff || state.batteryPercent >= 88 {
-                guard let done = state.doneAt else { return "Topping off" }
-                guard done > .now else { return "Fully charged" }
-                return "Topping off, ~\(max(1, Int((done.timeIntervalSinceNow / 60).rounded()))) min"
-            }
-            if let full = state.fullAt, full > .now {
-                let minutes = max(1, Int((full.timeIntervalSinceNow / 60).rounded()))
-                return "~\(minutes) min to 90%"
-            }
-            return state.chargeWatts > 0 ? "\(state.chargeWatts) W" : "Charging"
+            return state.chargePhase?.summary(at: .now) ?? (state.chargeWatts > 0 ? "\(state.chargeWatts) W" : "Charging")
         }
         return state.range.isEmpty ? "" : "\(state.range) left"
+    }
+}
+
+/// Counts down on its own between updates from the app.
+private struct ChargeCountdown: View {
+    let phase: ChargePhase?
+
+    var body: some View {
+        switch phase {
+        case let .bulk(ninetyAt?, _) where ninetyAt > .now:
+            Text("90% in \(Text(timerInterval: Date.now...ninetyAt, countsDown: true))")
+        case let .toppingOff(fullAt?) where fullAt > .now:
+            Text("Full in \(Text(timerInterval: Date.now...fullAt, countsDown: true))")
+        default:
+            if let summary = phase?.summary(at: .now) { Text(summary) }
+        }
     }
 }
 
@@ -302,5 +308,5 @@ private struct BatteryPill: View {
                                 range: "0.9 mi", rangeLearned: false, state: .stopped, topSpeed: 17, speedMax: 20)
     RideAttributes.ContentState(speed: 0, unit: "mph", batteryPercent: 46, rideMode: "Pacific", trip: "",
                                 range: "", rangeLearned: false, state: .charging, topSpeed: 0, speedMax: 20,
-                                chargeWatts: 170, fullAt: .now.addingTimeInterval(1860))
+                                chargeWatts: 170, chargePhase: .bulk(ninetyAt: .now.addingTimeInterval(1860), fullAt: nil))
 }

@@ -35,7 +35,7 @@ public struct EfficiencyModel: Equatable, Sendable {
     /// Short rides count too; each is weighted by its distance.
     static let minimumKm = 0.25
     /// Below this, cells start to lose capacity.
-    static let comfortableC = 20.0
+    public static let comfortableC = 20.0
     /// Pulls slopes toward zero when the rides don't vary enough to pin them
     /// down, like a month of rides at the same temperature.
     static let ridge = 4.0
@@ -120,7 +120,6 @@ public struct ChargeHistory: Equatable, Sendable {
     /// Charger energy per percent. Drifting up over months means the pack
     /// is losing capacity, or charging is getting less efficient.
     public let wattHoursPerPercent: Double?
-    /// How fast the top-off taper decays, from charges that recorded it.
     public let taperSeconds: Double?
 
     public init(sessions: [ChargeSession]) {

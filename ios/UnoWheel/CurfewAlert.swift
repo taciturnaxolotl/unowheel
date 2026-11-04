@@ -9,6 +9,8 @@ import UserNotifications
 final class CurfewAlert {
     var log: (String) -> Void = { _ in }
     private var ringing: UUID?
+    /// Warnings play one at a time, so a second can't start while the first is still scheduling.
+    private var queue: Task<Void, Never>?
 
     func requestPermission() async {
         let notifications = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
@@ -18,12 +20,18 @@ final class CurfewAlert {
         }
     }
 
-    func sound(_ status: Curfew.Status) async {
+    func sound(_ status: Curfew.Status) {
+        let previous = queue
+        queue = Task {
+            await previous?.value
+            await play(status)
+        }
+    }
+
+    private func play(_ status: Curfew.Status) async {
         log("curfew: \(status.headline), \(status.detail)")
-        // Going from "head home" to "you'll be late" used to stop the first
-        // alarm to ring the second, which read as the alarm switching itself
-        // off. Leave it ringing and say the news in a notification.
-        if isRinging {
+        // Only you stop a ringing alarm; later news arrives as a notification.
+        if alarmIsRinging() {
             await notify(status)
             return
         }
@@ -38,8 +46,8 @@ final class CurfewAlert {
         await notify(status)
     }
 
-    /// True while the last alarm is still waiting to ring or ringing.
-    private var isRinging: Bool {
+    /// Whether the last alarm is still scheduled or ringing; forgets it once you've stopped it.
+    private func alarmIsRinging() -> Bool {
         guard let id = ringing else { return false }
         if #available(iOS 26.1, *),
            let alarm = (try? AlarmManager.shared.alarms)?.first(where: { $0.id == id }),

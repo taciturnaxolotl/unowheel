@@ -10,23 +10,24 @@ struct RideStatsView: View {
     let rides: [Ride]
 
     var body: some View {
-        let totals = RideTotals(rides: rides)
         let units = Units(metric: useMetric)
+        let stats = RideStats(rides: rides, speedBandKPH: units.speedBandKPH, temperatureBandC: units.temperatureBandC)
+        let totals = stats.totals
         List {
             Section { DistanceCard(rides: rides) }
-            Section { SpeedCard(rides: rides, totals: totals) }
-            if rides.contains(where: \.hasPower) {
-                Section { EfficiencyBySpeedCard(rides: rides) }
-                if TemperatureEfficiency(rides: rides).bands.count >= 2 {
-                    Section {
-                        TemperatureCard(rides: rides, model: connection.rides.insights(for: connection.boardName)?.efficiency)
-                    }
+            Section { SpeedCard(bands: stats.speed, totals: totals, units: units) }
+            if !stats.speed.rated.isEmpty {
+                Section { EfficiencyBySpeedCard(bands: stats.speed, units: units) }
+            }
+            if stats.temperature.rated.count >= 2 {
+                Section {
+                    TemperatureCard(bands: stats.temperature, model: connection.rides.insights(for: connection.boardName)?.efficiency, units: units)
                 }
             }
             Section("All time") {
-                LabeledContent("Rides", value: "\(totals.rides)")
+                LabeledContent("Rides", value: "\(rides.count)")
                 LabeledContent("Distance", value: units.distance(totals.km))
-                LabeledContent("Moving time", value: formatDuration(totals.movingTime))
+                LabeledContent("Moving time", value: Units.duration(totals.movingTime))
                 LabeledContent("Average speed", value: units.speed(totals.averageKPH))
                 if let rate = totals.packWhPerKm {
                     LabeledContent("Efficiency", value: units.efficiency(rate))
@@ -48,34 +49,6 @@ struct RideStatsView: View {
             }
         }
         .navigationTitle("Stats")
-    }
-}
-
-/// Unit conversions for whichever system you picked.
-struct Units {
-    let metric: Bool
-
-    var speedFactor: Double { metric ? 1 : 0.621371 }
-    var speedUnit: String { metric ? "km/h" : "mph" }
-    var distanceUnit: String { metric ? "km" : "mi" }
-    var rateUnit: String { metric ? "Wh/km" : "Wh/mi" }
-    var temperatureUnit: String { metric ? "°C" : "°F" }
-    /// One band on the speed charts: 2 km/h, or a whole mph.
-    var speedBandKPH: Double { metric ? 2 : 1.609344 }
-    /// One band on the temperature chart: 3 °C, or 5 °F.
-    var temperatureBandC: Double { metric ? 3 : 5.0 * 5 / 9 }
-
-    func km(_ km: Double) -> Double { km * speedFactor }
-    func kph(_ kph: Double) -> Double { kph * speedFactor }
-    func rate(_ whPerKm: Double) -> Double { whPerKm / speedFactor }
-    func temperature(_ celsius: Double) -> Double { metric ? celsius : celsius * 9 / 5 + 32 }
-
-    func distance(_ km: Double) -> String { formatDistance(km, metric: metric) }
-    func speed(_ kph: Double) -> String { formatSpeed(kph, metric: metric) }
-    func efficiency(_ whPerKm: Double) -> String { formatEfficiency(whPerKm, metric: metric) }
-    func height(_ metres: Double) -> String { metric ? String(format: "%.0f m", metres) : String(format: "%.0f ft", metres * 3.28084) }
-    func speedRange(_ lowKPH: Double, _ widthKPH: Double) -> String {
-        String(format: "%.0f–%.0f %@", kph(lowKPH), kph(lowKPH + widthKPH), speedUnit)
     }
 }
 
@@ -113,52 +86,65 @@ func nearest<T>(_ items: [T], to x: Double?, by position: (T) -> Double) -> T? {
     return items.min { abs(position($0) - x) < abs(position($1) - x) }
 }
 
+private enum DistanceSpan: String, CaseIterable, Identifiable {
+    case week = "W", month = "M", halfYear = "6M", year = "Y"
+    var id: Self { self }
+    var component: Calendar.Component {
+        switch self {
+        case .week, .month: .day
+        case .halfYear: .weekOfYear
+        case .year: .month
+        }
+    }
+    var count: Int {
+        switch self {
+        case .week: 7
+        case .month: 30
+        case .halfYear: 26
+        case .year: 12
+        }
+    }
+}
+
 private struct DistanceCard: View {
     @AppStorage("useMetric") private var useMetric = Locale.current.measurementSystem == .metric
     let rides: [Ride]
+    @State private var span = DistanceSpan.week
 
-    enum Span: String, CaseIterable, Identifiable {
-        case week = "W", month = "M", halfYear = "6M", year = "Y"
-        var id: Self { self }
-        var component: Calendar.Component {
-            switch self {
-            case .week, .month: .day
-            case .halfYear: .weekOfYear
-            case .year: .month
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Picker("Range", selection: $span) {
+                ForEach(DistanceSpan.allCases) { Text($0.rawValue).tag($0) }
             }
+            .pickerStyle(.segmented)
+            DistanceChart(periods: RidePeriod.periods(rides, by: span.component, count: span.count), span: span,
+                          units: Units(metric: useMetric))
+                .id(span)
         }
-        var count: Int {
-            switch self {
-            case .week: 7
-            case .month: 30
-            case .halfYear: 26
-            case .year: 12
-            }
-        }
+        .padding(.vertical, 6)
     }
+}
 
-    @State private var span = Span.week
+/// The bars and header; scrubbing redraws only this, not the periods.
+private struct DistanceChart: View {
+    let periods: [RidePeriod]
+    let span: DistanceSpan
+    let units: Units
     @State private var scrubbed: Date?
 
     var body: some View {
-        let units = Units(metric: useMetric)
-        let periods = Array(RidePeriod.periods(rides, by: span.component).suffix(span.count))
         let selected = scrubbed.flatMap { date in periods.last { $0.start <= date } }
         VStack(alignment: .leading, spacing: 12) {
-            Picker("Range", selection: $span) {
-                ForEach(Span.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
             if let selected {
                 ChartHeader(label: selected.rides == 1 ? "1 ride" : "\(selected.rides) rides",
-                            value: String(format: "%.1f", units.km(selected.km)), unit: units.distanceUnit,
+                            value: String(format: "%.1f", units.scale(selected.km)), unit: units.distanceUnit,
                             detail: label(for: selected.start))
             } else {
-                ChartHeader(label: "Total", value: String(format: "%.1f", units.km(periods.reduce(0) { $0 + $1.km })),
-                            unit: units.distanceUnit, detail: rangeLabel(periods))
+                ChartHeader(label: "Total", value: String(format: "%.1f", units.scale(periods.reduce(0) { $0 + $1.km })),
+                            unit: units.distanceUnit, detail: rangeLabel)
             }
             Chart(periods) { period in
-                BarMark(x: .value("Date", period.start, unit: span.component), y: .value(units.distanceUnit, units.km(period.km)))
+                BarMark(x: .value("Date", period.start, unit: span.component), y: .value(units.distanceUnit, units.scale(period.km)))
                     .foregroundStyle(selected == nil || selected == period ? Color.orange : Color.orange.opacity(0.3))
                     .cornerRadius(3)
             }
@@ -166,9 +152,7 @@ private struct DistanceCard: View {
             .chartXAxis { axis }
             .frame(height: 180)
         }
-        .padding(.vertical, 6)
         .sensoryFeedback(.selection, trigger: selected?.start)
-        .onChange(of: span) { scrubbed = nil }
     }
 
     private var axis: some AxisContent {
@@ -203,7 +187,7 @@ private struct DistanceCard: View {
         }
     }
 
-    private func rangeLabel(_ periods: [RidePeriod]) -> String {
+    private var rangeLabel: String {
         guard let first = periods.first?.start, let last = periods.last?.start else { return "" }
         let end = Calendar.current.date(byAdding: span.component, value: 1, to: last).flatMap {
             Calendar.current.date(byAdding: .day, value: -1, to: $0)
@@ -216,28 +200,25 @@ private struct DistanceCard: View {
 
 /// How long you spend at each speed.
 private struct SpeedCard: View {
-    @AppStorage("useMetric") private var useMetric = Locale.current.measurementSystem == .metric
-    let rides: [Ride]
+    let bands: Bands
     let totals: RideTotals
+    let units: Units
     @State private var scrubbed: Double?
 
     var body: some View {
-        let units = Units(metric: useMetric)
-        let profile = SpeedProfile(rides: rides, bandKPH: units.speedBandKPH)
-        let selected = nearest(profile.bands, to: scrubbed) { units.kph($0.midKPH) }
+        let selected = nearest(bands.all, to: scrubbed) { units.scale($0.mid) }
         VStack(alignment: .leading, spacing: 12) {
             if let selected {
-                ChartHeader(label: units.speedRange(selected.lowKPH, selected.widthKPH),
+                ChartHeader(label: units.speedRange(selected.low, selected.high),
                             value: formatMinutes(selected.seconds), unit: "min",
-                            detail: String(format: "%.0f%% of your riding", selected.seconds / max(profile.totalSeconds, 1) * 100))
+                            detail: String(format: "%.0f%% of your riding", selected.seconds / max(bands.totalSeconds, 1) * 100))
             } else {
-                ChartHeader(label: "Top speed", value: String(format: "%.0f", units.kph(totals.topSpeedKPH)), unit: units.speedUnit,
+                ChartHeader(label: "Top speed", value: String(format: "%.0f", units.scale(totals.fastest?.topSpeedKPH ?? 0)), unit: units.speedUnit,
                             detail: "Average \(units.speed(totals.averageKPH)) while moving")
             }
-            Chart {
-                ForEach(profile.bands) { band in
-                    bar(band, units: units, dimmed: selected != nil && selected != band)
-                }
+            Chart(bands.all) { band in
+                BandBar(band: band, x: units.scale, y: band.seconds / 60, xUnit: units.speedUnit, yUnit: "Minutes",
+                        color: .orange, dimmed: selected != nil && selected != band)
             }
             .chartXSelection(value: $scrubbed)
             .chartYAxisLabel("min")
@@ -247,96 +228,107 @@ private struct SpeedCard: View {
         .padding(.vertical, 6)
         .sensoryFeedback(.selection, trigger: selected?.id)
     }
+}
 
-    private func bar(_ band: SpeedProfile.Band, units: Units, dimmed: Bool) -> some ChartContent {
-        let gap = units.kph(band.widthKPH) * 0.08
-        let low = units.kph(band.lowKPH) + gap
-        let high = units.kph(band.lowKPH + band.widthKPH) - gap
-        return RectangleMark(xStart: .value(units.speedUnit, low), xEnd: .value(units.speedUnit, high),
-                             yStart: .value("Minutes", 0.0), yEnd: .value("Minutes", band.seconds / 60))
-            .foregroundStyle(Color.orange.opacity(dimmed ? 0.3 : 1))
+/// One band as a bar with a small gap either side.
+private struct BandBar: ChartContent {
+    let band: Band
+    let x: (Double) -> Double
+    let y: Double
+    var floor = 0.0
+    let xUnit: String
+    let yUnit: String
+    let color: Color
+    let dimmed: Bool
+
+    static let gap = 0.08
+
+    var body: some ChartContent {
+        let inset = (x(band.high) - x(band.low)) * Self.gap
+        RectangleMark(xStart: .value(xUnit, x(band.low) + inset), xEnd: .value(xUnit, x(band.high) - inset),
+                      yStart: .value(yUnit, floor), yEnd: .value(yUnit, y))
+            .foregroundStyle(color.opacity(dimmed ? 0.3 : 1))
             .cornerRadius(2)
     }
 }
 
 /// Energy per distance at each speed, pooled from every second ridden.
 private struct EfficiencyBySpeedCard: View {
-    @AppStorage("useMetric") private var useMetric = Locale.current.measurementSystem == .metric
-    let rides: [Ride]
+    let bands: Bands
+    let units: Units
     @State private var scrubbed: Double?
 
     var body: some View {
-        let units = Units(metric: useMetric)
-        let curve = EfficiencyCurve(rides: rides, bandKPH: units.speedBandKPH)
-        let selected = nearest(curve.bands, to: scrubbed) { units.kph($0.midKPH) }
+        let rated = bands.rated
+        let cheapest = bands.cheapest
+        let selected = nearest(rated, to: scrubbed) { units.scale($0.mid) }
         VStack(alignment: .leading, spacing: 12) {
-            if let selected {
-                ChartHeader(label: units.speedRange(selected.lowKPH, selected.widthKPH),
-                            value: String(format: "%.1f", units.rate(selected.whPerKm)), unit: units.rateUnit,
+            if let selected, let rate = selected.whPerKm {
+                ChartHeader(label: units.speedRange(selected.low, selected.high),
+                            value: String(format: "%.1f", units.rate(rate)), unit: units.rateUnit,
                             detail: "\(units.distance(selected.km)) ridden at this speed")
-            } else if let best = curve.sweetSpot {
-                ChartHeader(label: "Most efficient", value: String(format: "%.1f", units.rate(best.whPerKm)), unit: units.rateUnit,
-                            detail: "at \(units.speedRange(best.lowKPH, best.widthKPH))")
-            } else {
-                ChartHeader(label: "Efficiency by speed", value: "–", detail: "Needs more rides with power readings")
+            } else if let best = cheapest, let rate = best.whPerKm {
+                ChartHeader(label: "Most efficient", value: String(format: "%.1f", units.rate(rate)), unit: units.rateUnit,
+                            detail: "at \(units.speedRange(best.low, best.high))")
             }
-            if !curve.bands.isEmpty {
-                Chart {
-                    ForEach(curve.bands) { band in
-                        LineMark(x: .value(units.speedUnit, units.kph(band.midKPH)), y: .value(units.rateUnit, units.rate(band.whPerKm)))
-                            .foregroundStyle(.orange)
-                            .interpolationMethod(.monotone)
-                        PointMark(x: .value(units.speedUnit, units.kph(band.midKPH)), y: .value(units.rateUnit, units.rate(band.whPerKm)))
-                            .foregroundStyle(band == curve.sweetSpot ? Color.green : Color.orange)
-                            .symbolSize(band == selected ? 90 : 30)
-                    }
-                    if let selected {
-                        RuleMark(x: .value(units.speedUnit, units.kph(selected.midKPH)))
-                            .foregroundStyle(Color.gray.opacity(0.6))
-                    }
+            Chart {
+                ForEach(rated) { band in
+                    let rate = units.rate(band.whPerKm ?? 0)
+                    LineMark(x: .value(units.speedUnit, units.scale(band.mid)), y: .value(units.rateUnit, rate))
+                        .foregroundStyle(.orange)
+                        .interpolationMethod(.monotone)
+                    PointMark(x: .value(units.speedUnit, units.scale(band.mid)), y: .value(units.rateUnit, rate))
+                        .foregroundStyle(band == cheapest ? Color.green : Color.orange)
+                        .symbolSize(band == selected ? 90 : 30)
                 }
-                .chartXSelection(value: $scrubbed)
-                .chartYScale(domain: .automatic(includesZero: false))
-                .chartYAxisLabel(units.rateUnit)
-                .chartXAxisLabel(units.speedUnit, alignment: .trailing)
-                .frame(height: 180)
+                if let selected {
+                    RuleMark(x: .value(units.speedUnit, units.scale(selected.mid)))
+                        .foregroundStyle(Color.gray.opacity(0.6))
+                }
             }
+            .chartXSelection(value: $scrubbed)
+            .chartYScale(domain: .automatic(includesZero: false))
+            .chartYAxisLabel(units.rateUnit)
+            .chartXAxisLabel(units.speedUnit, alignment: .trailing)
+            .frame(height: 180)
         }
         .padding(.vertical, 6)
         .sensoryFeedback(.selection, trigger: selected?.id)
     }
 }
 
-/// Rides grouped by how warm the board was when they started.
+/// Rides grouped by the air temperature they started in.
 private struct TemperatureCard: View {
-    @AppStorage("useMetric") private var useMetric = Locale.current.measurementSystem == .metric
-    let rides: [Ride]
+    let bands: Bands
     let model: EfficiencyModel?
+    let units: Units
     @State private var scrubbed: Double?
 
+    /// Below these the pack is cold, cool, or mild; above, warm.
+    static let colors: [(belowC: Double, color: Color)] = [(10, .blue), (18, .teal), (25, .orange), (.infinity, .red)]
+    /// Bars start a little under the lowest rate, so the differences show.
+    static let floorShare = 0.9
+
     var body: some View {
-        let units = Units(metric: useMetric)
-        let bands = TemperatureEfficiency(rides: rides, bandC: units.temperatureBandC).bands
-        let selected = nearest(bands, to: scrubbed) { units.temperature($0.midC) }
-        let floorRate = (units.rate(bands.map(\.whPerKm).min() ?? 0) * 0.9).rounded(.down)
+        let rated = bands.rated
+        let selected = nearest(rated, to: scrubbed) { units.temperature($0.mid) }
+        let floor = (units.rate(rated.compactMap(\.whPerKm).min() ?? 0) * Self.floorShare).rounded(.down)
         VStack(alignment: .leading, spacing: 12) {
-            if let selected {
-                ChartHeader(label: String(format: "%.0f–%.0f%@", units.temperature(selected.lowC),
-                                          units.temperature(selected.lowC + selected.widthC), units.temperatureUnit),
-                            value: String(format: "%.1f", units.rate(selected.whPerKm)), unit: units.rateUnit,
+            if let selected, let rate = selected.whPerKm {
+                ChartHeader(label: String(format: "%.0f–%.0f%@", units.temperature(selected.low), units.temperature(selected.high), units.temperatureUnit),
+                            value: String(format: "%.1f", units.rate(rate)), unit: units.rateUnit,
                             detail: "\(selected.rides) \(selected.rides == 1 ? "ride" : "rides"), \(units.distance(selected.km))")
             } else if let model, model.perDegreeCold > 0 {
-                let perDegree = units.rate(model.perDegreeCold) * (useMetric ? 1 : 5.0 / 9)
-                ChartHeader(label: "Cold costs", value: String(format: "+%.2f", perDegree), unit: "\(units.rateUnit) per degree",
-                            detail: "below \(useMetric ? "20°C" : "68°F"), from \(model.rides) rides")
+                ChartHeader(label: "Cold costs", value: String(format: "+%.2f", units.rate(model.perDegreeCold) / units.degrees(1)),
+                            unit: "\(units.rateUnit) per degree",
+                            detail: String(format: "below %.0f%@, from %d rides", units.temperature(EfficiencyModel.comfortableC), units.temperatureUnit, model.rides))
             } else {
-                ChartHeader(label: "By temperature", value: "\(bands.count)", unit: "bands",
-                            detail: "air temperature at the start of each ride")
+                ChartHeader(label: "By temperature", value: "\(rated.count)", unit: "bands", detail: "air temperature at the start of each ride")
             }
-            Chart {
-                ForEach(bands) { band in
-                    bar(band, units: units, floorRate: floorRate, dimmed: selected != nil && selected != band)
-                }
+            Chart(rated) { band in
+                BandBar(band: band, x: units.temperature, y: units.rate(band.whPerKm ?? 0), floor: floor,
+                        xUnit: units.temperatureUnit, yUnit: units.rateUnit,
+                        color: Self.color(band.mid), dimmed: selected != nil && selected != band)
             }
             .chartXSelection(value: $scrubbed)
             .chartYScale(domain: .automatic(includesZero: false))
@@ -349,19 +341,8 @@ private struct TemperatureCard: View {
         .sensoryFeedback(.selection, trigger: selected?.id)
     }
 
-    private func bar(_ band: TemperatureEfficiency.Band, units: Units, floorRate: Double, dimmed: Bool) -> some ChartContent {
-        let gap = (units.temperature(band.lowC + band.widthC) - units.temperature(band.lowC)) * 0.08
-        let low = units.temperature(band.lowC) + gap
-        let high = units.temperature(band.lowC + band.widthC) - gap
-        let rate = units.rate(band.whPerKm)
-        return RectangleMark(xStart: .value(units.temperatureUnit, low), xEnd: .value(units.temperatureUnit, high),
-                             yStart: .value(units.rateUnit, floorRate), yEnd: .value(units.rateUnit, rate))
-            .foregroundStyle(color(band.midC).opacity(dimmed ? 0.3 : 1))
-            .cornerRadius(2)
-    }
-
-    private func color(_ celsius: Double) -> Color {
-        celsius < 10 ? .blue : celsius < 18 ? .teal : celsius < 25 ? .orange : .red
+    static func color(_ celsius: Double) -> Color {
+        colors.first { celsius < $0.belowC }?.color ?? .red
     }
 }
 
@@ -386,8 +367,4 @@ private struct RecordRow: View {
 
 private func formatMinutes(_ seconds: TimeInterval) -> String {
     seconds < 600 ? String(format: "%.1f", seconds / 60) : String(format: "%.0f", seconds / 60)
-}
-
-func formatEfficiency(_ whPerKm: Double, metric: Bool) -> String {
-    metric ? String(format: "%.1f Wh/km", whPerKm) : String(format: "%.1f Wh/mi", whPerKm * 1.609344)
 }

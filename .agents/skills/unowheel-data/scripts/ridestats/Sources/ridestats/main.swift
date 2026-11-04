@@ -46,29 +46,24 @@ for ride in rides {
 
 let cleaned = raw.map { $0.cleanedRoute() }.reversed()
 for board in Set(cleaned.map { $0.board.lowercased() }).sorted() {
-    let insights = RideInsights(rides: cleaned.filter { $0.board.lowercased() == board })
+    let mine = Array(cleaned.filter { $0.board.lowercased() == board })
+    let insights = RideInsights(rides: mine)
     print("\n\(board): usual ride \(f(insights.usualKm, "%.2f")) km at \(f(insights.usualKPH)) km/h")
     if let model = insights.efficiency {
         print("  Wh/km = \(f(model.base, "%.2f")) + \(f(model.perKPH, "%.3f"))/kmh + \(f(model.perDegreeCold, "%.3f"))/°C below 20, from \(model.rides) rides")
     } else {
         print("  efficiency model: not enough rides yet")
     }
-}
-
-for board in Set(cleaned.map { $0.board.lowercased() }).sorted() {
-    let mine = cleaned.filter { $0.board.lowercased() == board }
-    let curve = EfficiencyCurve(rides: Array(mine))
-    print("\n\(board) efficiency by speed (pooled)")
-    for band in curve.bands {
-        print("  \(f(band.lowKPH, "%4.0f"))-\(f(band.lowKPH + band.widthKPH, "%-3.0f")) km/h  \(f(band.whPerKm, "%5.1f")) Wh/km  \(f(band.km, "%5.2f")) km  \(f(band.seconds / 60, "%4.0f")) min")
+    let stats = RideStats(rides: mine)
+    let totals = stats.totals
+    print("  totals: \(mine.count) rides, \(f(totals.km, "%.1f")) km, \(f(totals.movingTime / 3600, "%.1f")) h moving, \(f(totals.energyWh, "%.0f")) Wh, \(f(totals.packWhPerKm)) Wh/km, top \(f(totals.fastest?.topSpeedKPH)) km/h")
+    print("  by speed (pooled seconds)")
+    for band in stats.speed.all {
+        print("    \(f(band.low, "%4.0f"))-\(f(band.high, "%-3.0f")) km/h  \(f(band.seconds / 60, "%5.1f")) min  \(f(band.whPerKm, "%5.1f")) Wh/km  \(f(band.km, "%5.2f")) km")
     }
-    let totals = RideTotals(rides: Array(mine))
-    print("  totals: \(totals.rides) rides, \(f(totals.km, "%.1f")) km, \(f(totals.movingTime / 3600, "%.1f")) h moving, \(f(totals.energyWh, "%.0f")) Wh, \(f(totals.packWhPerKm)) Wh/km, top \(f(totals.topSpeedKPH)) km/h")
-    for band in SpeedProfile(rides: Array(mine)).bands {
-        print("  speed \(f(band.lowKPH, "%4.0f")) km/h  \(f(band.seconds / 60, "%5.1f")) min")
-    }
-    for band in TemperatureEfficiency(rides: Array(mine)).bands {
-        print("  temp \(f(band.lowC, "%4.0f"))-\(f(band.lowC + band.widthC, "%-3.0f"))°C  \(f(band.whPerKm, "%5.1f")) Wh/km  \(band.rides) rides  \(f(band.km, "%5.2f")) km")
+    print("  by air temperature")
+    for band in stats.temperature.all {
+        print("    \(f(band.low, "%4.0f"))-\(f(band.high, "%-3.0f"))°C  \(f(band.whPerKm, "%5.1f")) Wh/km  \(band.rides) rides  \(f(band.km, "%5.2f")) km")
     }
 }
 
@@ -78,10 +73,6 @@ if !charges.isEmpty {
     print("\ncharges")
     for charge in charges where !charge.samples.isEmpty {
         let minutes = (charge.samples.last!.date.timeIntervalSince(charge.samples.first!.date)) / 60
-        print("  \(local.string(from: charge.startedAt))  \(charge.startPercent ?? 0)% -> \(charge.latestPercent ?? 0)%  \(f(minutes, "%.0f")) min  avg \(f(charge.averageWatts, "%.0f")) W  taper \(f(charge.taperFitSeconds.map { $0 / 60 }, "%.1f")) min")
+        print("  \(local.string(from: charge.startedAt))  \(charge.startPercent ?? 0)% -> \(charge.latestPercent ?? 0)%  \(f(minutes, "%.0f")) min  avg \(f(charge.averageWatts, "%.0f")) W  taper \(f(charge.measuredTaperSeconds.map { $0 / 60 }, "%.1f")) min")
     }
-}
-
-extension ChargeSession {
-    var taperFitSeconds: Double? { ChargeHistory(sessions: [self]).taperSeconds }
 }

@@ -6,6 +6,7 @@ import SwiftUI
 struct RidesView: View {
     @Environment(BoardConnection.self) private var connection
     @AppStorage("useMetric") private var useMetric = Locale.current.measurementSystem == .metric
+    private var units: Units { Units(metric: useMetric) }
 
     @State private var confirmingDiscard = false
     /// Set from the `-openRide <id prefix>` launch argument in debug builds, for screenshots.
@@ -54,7 +55,7 @@ struct RidesView: View {
                         RideStatsView(rides: rides)
                     } label: {
                         LabeledContent {
-                            Text("\(formatDistance(rides.reduce(0) { $0 + $1.distanceKm }, metric: useMetric)) · \(rides.count) rides")
+                            Text("\(units.distance(rides.reduce(0) { $0 + $1.distanceKm })) · \(rides.count) rides")
                                 .monospacedDigit()
                         } label: {
                             Label("Stats", systemImage: "chart.bar.xaxis")
@@ -72,7 +73,7 @@ struct RidesView: View {
                         NavigationLink {
                             RideDetailView(ride: ride)
                         } label: {
-                            RideRow(ride: ride, useMetric: useMetric, showsDate: section.showsDates)
+                            RideRow(ride: ride, units: units, showsDate: section.showsDates)
                         }
                     }
                     .onDelete { offsets in
@@ -82,7 +83,7 @@ struct RidesView: View {
                     HStack {
                         Text(section.title)
                         Spacer()
-                        Text("\(section.rides.count) \(section.rides.count == 1 ? "ride" : "rides") · \(formatDistance(section.km, metric: useMetric))")
+                        Text("\(section.rides.count) \(section.rides.count == 1 ? "ride" : "rides") · \(units.distance(section.km))")
                             .monospacedDigit()
                     }
                 }
@@ -108,7 +109,7 @@ struct RidesView: View {
 
 private struct RideRow: View {
     let ride: Ride
-    let useMetric: Bool
+    let units: Units
     var showsDate = false
 
     private var when: String {
@@ -125,13 +126,13 @@ private struct RideRow: View {
                 Text(ride.title())
                     .font(.headline)
                     .lineLimit(1)
-                Text("\(when) · \(formatDistance(ride.distanceKm, metric: useMetric)) · \(formatDuration(ride.duration))")
+                Text("\(when) · \(units.distance(ride.distanceKm)) · \(Units.duration(ride.duration))")
                     .font(.subheadline.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Spacer()
-            Text(formatSpeed(ride.topSpeedKPH, metric: useMetric))
+            Text(units.speed(ride.topSpeedKPH))
                 .font(.subheadline.weight(.semibold).monospacedDigit())
                 .foregroundStyle(.orange)
         }
@@ -171,6 +172,7 @@ struct RideDetailView: View {
     @Environment(BoardConnection.self) private var connection
     @Environment(\.dismiss) private var dismiss
     @AppStorage("useMetric") private var useMetric = Locale.current.measurementSystem == .metric
+    private var units: Units { Units(metric: useMetric) }
     let ride: Ride
     @State private var renaming = false
     @State private var draftTitle = ""
@@ -230,35 +232,35 @@ struct RideDetailView: View {
 
     private var stats: some View {
         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-            RideStat(title: "Distance", value: formatDistance(ride.distanceKm, metric: useMetric))
-            RideStat(title: "Time", value: formatDuration(ride.duration))
-            RideStat(title: "Top speed", value: formatSpeed(ride.topSpeedKPH, metric: useMetric))
-            RideStat(title: "Average", value: formatSpeed(ride.averageMovingKPH, metric: useMetric))
+            RideStat(title: "Distance", value: units.distance(ride.distanceKm))
+            RideStat(title: "Time", value: Units.duration(ride.duration))
+            RideStat(title: "Top speed", value: units.speed(ride.topSpeedKPH))
+            RideStat(title: "Average", value: units.speed(ride.averageMovingKPH))
             if let used = ride.batteryUsed {
                 RideStat(title: "Battery used", value: "\(used)%")
             }
-            RideStat(title: "Moving", value: formatDuration(ride.movingTime))
+            RideStat(title: "Moving", value: Units.duration(ride.movingTime))
             if ride.hasPower {
                 RideStat(title: "Energy", value: String(format: "%.0f Wh", ride.energyWh))
                 RideStat(title: "Regen", value: String(format: "%.1f Wh", ride.regenWh))
                 if let rate = ride.whPerKm {
-                    RideStat(title: "Efficiency", value: formatEfficiency(rate, metric: useMetric))
+                    RideStat(title: "Efficiency", value: units.efficiency(rate))
                 }
                 if let peak = ride.peakWatts {
                     RideStat(title: "Peak power", value: String(format: "%.0f W", peak))
                 }
             }
             if let pushback = ride.pushbackKPH {
-                RideStat(title: "Pushback from", value: formatSpeed(pushback, metric: useMetric))
+                RideStat(title: "Pushback from", value: units.speed(pushback))
             }
             if let weather = ride.weather {
-                RideStat(title: "Weather", value: formatWeather(weather, metric: useMetric))
+                RideStat(title: "Weather", value: units.weather(weather))
             }
             if let gain = ride.elevationGainM {
-                RideStat(title: "Climbed", value: useMetric ? String(format: "%.0f m", gain) : String(format: "%.0f ft", gain * 3.28084))
+                RideStat(title: "Climbed", value: units.height(gain))
             }
             if let motor = ride.maxMotorTempC {
-                RideStat(title: "Hottest motor", value: useMetric ? "\(motor) °C" : "\(Int((Double(motor) * 9 / 5 + 32).rounded())) °F")
+                RideStat(title: "Hottest motor", value: units.temperatureLabel(motor))
             }
         }
     }
@@ -269,161 +271,167 @@ enum RideChartKind: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-/// One chart at a time, picked from what this ride actually recorded.
-private struct RideCharts: View {
-    @AppStorage("useMetric") private var useMetric = Locale.current.measurementSystem == .metric
-    let ride: Ride
-    @State private var kind: RideChartKind = .speed
-    @State private var scrubbed: Date?
-
-    private struct Sample: Identifiable {
+/// What one chart kind draws for a ride: its lines, unit and resting header.
+private struct RideChartSpec {
+    struct Sample: Identifiable {
         let time: Date
         let value: Double
         var id: Date { time }
     }
 
-    private struct Series {
+    struct Series {
         let name: String
         let color: Color
         let samples: [Sample]
-
-        func nearest(to time: Date) -> Sample? {
-            samples.min { abs($0.time.timeIntervalSince(time)) < abs($1.time.timeIntervalSince(time)) }
-        }
     }
 
-    private var available: [RideChartKind] {
-        RideChartKind.allCases.filter { kind in
-            switch kind {
-            case .speed: true
-            case .power: ride.hasPower
-            case .battery: ride.points.contains { $0.batteryPercent != nil }
-            case .temperature: ride.maxMotorTempC != nil
-            case .pitch: ride.peakNoseUp != nil
-            }
-        }
-    }
+    let unit: String
+    let series: [Series]
+    /// Power is drawn as bars either side of zero, green for regen.
+    var bars = false
+    var includesZero = false
+    var decimals = 0
+    let summary: (label: String, value: Double, detail: String?)
 
-    private var unit: String {
-        switch kind {
-        case .speed: useMetric ? "km/h" : "mph"
-        case .power: "W"
-        case .battery: "%"
-        case .temperature: useMetric ? "°C" : "°F"
-        case .pitch: "°"
-        }
-    }
-
-    private var series: [Series] {
-        let points = ride.points
+    init?(_ kind: RideChartKind, ride: Ride, units: Units) {
         func samples(_ value: (RidePoint) -> Double?) -> [Sample] {
-            points.compactMap { p in value(p).map { Sample(time: p.time, value: $0) } }
+            ride.points.compactMap { p in value(p).map { Sample(time: p.time, value: $0) } }
         }
-        let temperature: (Int) -> Double = { useMetric ? Double($0) : Double($0) * 9 / 5 + 32 }
+        func line(_ name: String, _ color: Color, _ value: (RidePoint) -> Double?) -> Series {
+            Series(name: name, color: color, samples: samples(value))
+        }
         switch kind {
-        case .speed: return [Series(name: "Speed", color: .orange, samples: samples { $0.speedKPH * (useMetric ? 1 : 0.621371) })]
-        case .power: return [Series(name: "Power", color: .orange, samples: samples(\.watts))]
-        case .battery: return [Series(name: "Battery", color: .green, samples: samples { $0.batteryPercent.map(Double.init) })]
-        case .pitch: return [Series(name: "Nose", color: .purple, samples: samples(\.noseUp))]
+        case .speed:
+            unit = units.speedUnit
+            series = [line("Speed", .orange) { units.scale($0.speedKPH) }]
+            includesZero = true
+            summary = ("Top speed", units.scale(ride.topSpeedKPH), "Average \(units.speed(ride.averageMovingKPH))")
+        case .power:
+            guard ride.hasPower else { return nil }
+            unit = "W"
+            series = [line("Power", .orange, \.watts)]
+            bars = true
+            includesZero = true
+            summary = ("Peak power", ride.peakWatts ?? 0, String(format: "%.0f Wh out, %.1f Wh back", ride.energyWh, ride.regenWh))
+        case .battery:
+            guard let used = ride.batteryUsed else { return nil }
+            unit = "%"
+            series = [line("Battery", .green) { $0.batteryPercent.map(Double.init) }]
+            let values = series[0].samples.map(\.value)
+            summary = ("Used", Double(used), String(format: "%.0f%% to %.0f%%", values.first ?? 0, values.last ?? 0))
         case .temperature:
-            return [Series(name: "Motor", color: .red, samples: samples { $0.motorTempC.map(temperature) }),
-                    Series(name: "Controller", color: .purple, samples: samples { $0.controllerTempC.map(temperature) })]
+            guard let motor = ride.maxMotorTempC else { return nil }
+            unit = units.temperatureUnit
+            series = [line("Motor", .red) { $0.motorTempC.map { units.temperature(Double($0)) } },
+                      line("Controller", .purple) { $0.controllerTempC.map { units.temperature(Double($0)) } }]
+            summary = ("Hottest motor", units.temperature(Double(motor)),
+                       ride.maxControllerTempC.map { "Controller \(units.temperatureLabel($0))" })
+        case .pitch:
+            guard let peak = ride.peakNoseUp else { return nil }
+            unit = "°"
+            series = [line("Nose", .purple, \.noseUp)]
+            decimals = 1
+            summary = ("Peak nose up", peak, ride.pushbackKPH.map { "Pushback from \(units.speed($0))" })
         }
     }
+
+    func format(_ value: Double) -> String { String(format: "%.\(decimals)f", value) }
+}
+
+/// One chart at a time, picked from what this ride actually recorded.
+private struct RideCharts: View {
+    @AppStorage("useMetric") private var useMetric = Locale.current.measurementSystem == .metric
+    let ride: Ride
+    @State private var kind: RideChartKind = .speed
 
     var body: some View {
-        let series = series
-        let selection = scrubbed.map { time in series.map { $0.nearest(to: time) } }
+        let units = Units(metric: useMetric)
+        let specs = RideChartKind.allCases.compactMap { kind in RideChartSpec(kind, ride: ride, units: units).map { (kind, $0) } }
         VStack(alignment: .leading, spacing: 12) {
-            if available.count > 1 {
+            if specs.count > 1 {
                 Picker("Chart", selection: $kind) {
-                    ForEach(available) { Text($0.rawValue).tag($0) }
+                    ForEach(specs, id: \.0) { Text($0.0.rawValue).tag($0.0) }
                 }
                 .pickerStyle(.segmented)
             }
-            header(series: series, selection: selection)
-            chart(series: series, selection: selection)
-                .chartXSelection(value: $scrubbed)
-                .chartXAxis { timeAxis }
-                .chartYAxisLabel(unit)
-                .frame(height: 160)
+            if let (shown, spec) = specs.first(where: { $0.0 == kind }) ?? specs.first {
+                RideChartPlot(spec: spec).id(shown)
+            }
         }
         .padding(16)
         .background(.fill.tertiary, in: .rect(cornerRadius: 20))
-        .sensoryFeedback(.selection, trigger: selection?.first??.time)
-        .onChange(of: kind) { scrubbed = nil }
     }
+}
 
-    @ViewBuilder private func header(series: [Series], selection: [Sample?]?) -> some View {
-        if let selection, let first = selection.first ?? nil {
-            let others = zip(series, selection).dropFirst().compactMap { s, sample in
-                sample.map { String(format: "%@ %.0f%@", s.name, $0.value, unit) }
-            }
-            ChartHeader(label: first.time.formatted(date: .omitted, time: .standard),
-                        value: String(format: kind == .pitch ? "%.1f" : "%.0f", first.value), unit: unit,
-                        detail: others.isEmpty ? nil : "\(series[0].name), \(others.joined(separator: ", "))")
-        } else {
-            let values = series.first?.samples.map(\.value) ?? []
-            switch kind {
-            case .speed:
-                ChartHeader(label: "Top speed", value: String(format: "%.0f", values.max() ?? 0), unit: unit,
-                            detail: "Average \(formatSpeed(ride.averageMovingKPH, metric: useMetric))")
-            case .power:
-                ChartHeader(label: "Peak power", value: String(format: "%.0f", ride.peakWatts ?? 0), unit: unit,
-                            detail: String(format: "%.0f Wh out, %.1f Wh back", ride.energyWh, ride.regenWh))
-            case .battery:
-                ChartHeader(label: "Used", value: "\(ride.batteryUsed ?? 0)", unit: unit,
-                            detail: String(format: "%.0f%% to %.0f%%", values.first ?? 0, values.last ?? 0))
-            case .temperature:
-                ChartHeader(label: "Hottest motor", value: String(format: "%.0f", values.max() ?? 0), unit: unit,
-                            detail: (series.last?.samples.map(\.value).max()).map { String(format: "Controller %.0f%@", $0, unit) })
-            case .pitch:
-                ChartHeader(label: "Peak nose up", value: String(format: "%.1f", values.max() ?? 0), unit: unit,
-                            detail: ride.pushbackKPH.map { "Pushback from \(formatSpeed($0, metric: useMetric))" })
-            }
+/// The chart and its header; scrubbing redraws only this, not the specs.
+private struct RideChartPlot: View {
+    let spec: RideChartSpec
+    @State private var scrubbed: Date?
+
+    var body: some View {
+        let selection = scrubbed.map { time in
+            spec.series.map { s in nearest(s.samples, to: time.timeIntervalSinceReferenceDate) { $0.time.timeIntervalSinceReferenceDate } }
         }
+        VStack(alignment: .leading, spacing: 12) {
+            header(spec, selection: selection)
+            chart(spec, selection: selection)
+                .chartXSelection(value: $scrubbed)
+                .chartXAxis {
+                    AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                        AxisGridLine()
+                        AxisValueLabel(format: .dateTime.hour().minute())
+                    }
+                }
+                .chartYAxisLabel(spec.unit)
+                .frame(height: 160)
+        }
+        .sensoryFeedback(.selection, trigger: selection?.first??.time)
     }
 
-    private func chart(series: [Series], selection: [Sample?]?) -> some View {
+    private func header(_ spec: RideChartSpec, selection: [RideChartSpec.Sample?]?) -> some View {
+        guard let selection, let first = selection.first ?? nil else {
+            return ChartHeader(label: spec.summary.label, value: spec.format(spec.summary.value), unit: spec.unit, detail: spec.summary.detail)
+        }
+        let others = zip(spec.series, selection).dropFirst().compactMap { series, sample in
+            sample.map { "\(series.name) \(spec.format($0.value))\(spec.unit)" }
+        }
+        return ChartHeader(label: first.time.formatted(date: .omitted, time: .standard), value: spec.format(first.value), unit: spec.unit,
+                           detail: others.isEmpty ? nil : ([spec.series[0].name] + others).joined(separator: ", "))
+    }
+
+    private func chart(_ spec: RideChartSpec, selection: [RideChartSpec.Sample?]?) -> some View {
         Chart {
-            ForEach(series, id: \.name) { s in
-                ForEach(s.samples) { sample in
-                    if kind == .power {
-                        // Above zero is drawing power, below is regen.
-                        BarMark(x: .value("Time", sample.time), y: .value(unit, sample.value), width: .fixed(1.5))
+            ForEach(spec.series, id: \.name) { series in
+                ForEach(series.samples) { sample in
+                    if spec.bars {
+                        BarMark(x: .value("Time", sample.time), y: .value(spec.unit, sample.value), width: .fixed(1.5))
                             .foregroundStyle(sample.value < 0 ? Color.green : Color.orange)
                     } else {
-                        if series.count == 1 {
-                            AreaMark(x: .value("Time", sample.time), y: .value(unit, sample.value))
-                                .foregroundStyle(.linearGradient(colors: [s.color.opacity(0.3), s.color.opacity(0.02)], startPoint: .top, endPoint: .bottom))
+                        if spec.series.count == 1 {
+                            AreaMark(x: .value("Time", sample.time), y: .value(spec.unit, sample.value))
+                                .foregroundStyle(.linearGradient(colors: [series.color.opacity(0.3), series.color.opacity(0.02)], startPoint: .top, endPoint: .bottom))
                                 .interpolationMethod(.monotone)
                         }
-                        LineMark(x: .value("Time", sample.time), y: .value(unit, sample.value), series: .value("Series", s.name))
-                            .foregroundStyle(s.color)
+                        LineMark(x: .value("Time", sample.time), y: .value(spec.unit, sample.value), series: .value("Series", series.name))
+                            .foregroundStyle(series.color)
                             .interpolationMethod(.monotone)
                     }
                 }
             }
             if let scrubbed, let selection {
-                RuleMark(x: .value("Time", scrubbed))
-                    .foregroundStyle(Color.gray.opacity(0.6))
-                ForEach(Array(zip(series, selection).enumerated()), id: \.offset) { _, pair in
-                    if let sample = pair.1, kind != .power {
-                        PointMark(x: .value("Time", sample.time), y: .value(unit, sample.value))
-                            .foregroundStyle(pair.0.color)
-                            .symbolSize(70)
+                RuleMark(x: .value("Time", scrubbed)).foregroundStyle(Color.gray.opacity(0.6))
+                if !spec.bars {
+                    ForEach(Array(zip(spec.series, selection).enumerated()), id: \.offset) { _, pair in
+                        if let sample = pair.1 {
+                            PointMark(x: .value("Time", sample.time), y: .value(spec.unit, sample.value))
+                                .foregroundStyle(pair.0.color)
+                                .symbolSize(70)
+                        }
                     }
                 }
             }
         }
-        .chartYScale(domain: .automatic(includesZero: kind == .speed || kind == .power))
-    }
-
-    private var timeAxis: some AxisContent {
-        AxisMarks(values: .automatic(desiredCount: 4)) { _ in
-            AxisGridLine()
-            AxisValueLabel(format: .dateTime.hour().minute())
-        }
+        .chartYScale(domain: .automatic(includesZero: spec.includesZero))
     }
 }
 
@@ -525,6 +533,7 @@ struct HeatmapMap: View {
 
 struct HeatmapView: View {
     @AppStorage("useMetric") private var useMetric = Locale.current.measurementSystem == .metric
+    private var units: Units { Units(metric: useMetric) }
     let rides: [Ride]
 
     var body: some View {
@@ -535,7 +544,7 @@ struct HeatmapView: View {
                     FrequencyLegend()
                     HStack(spacing: 16) {
                         Label("\(rides.count) rides", systemImage: "figure.skateboarding")
-                        Label(formatDistance(rides.reduce(0) { $0 + $1.distanceKm }, metric: useMetric),
+                        Label(units.distance(rides.reduce(0) { $0 + $1.distanceKm }),
                               systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                     }
                     .font(.subheadline.weight(.semibold).monospacedDigit())
@@ -566,7 +575,7 @@ private struct FrequencyLegend: View {
     }
 }
 
-struct RideStat: View {
+private struct RideStat: View {
     let title: String
     let value: String
 
@@ -607,24 +616,4 @@ extension RidePoint {
         guard let latitude, let longitude else { return nil }
         return CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
     }
-}
-
-func formatDistance(_ km: Double, metric: Bool) -> String {
-    let value = metric ? km : km * 0.621371
-    return String(format: value < 10 ? "%.2f %@" : "%.1f %@", value, metric ? "km" : "mi")
-}
-
-func formatSpeed(_ kph: Double, metric: Bool) -> String {
-    String(format: "%.0f %@", metric ? kph : kph * 0.621371, metric ? "km/h" : "mph")
-}
-
-func formatWeather(_ weather: Weather, metric: Bool) -> String {
-    let temperature = metric ? String(format: "%.0f°C", weather.temperatureC) : String(format: "%.0f°F", weather.temperatureC * 9 / 5 + 32)
-    let wind = metric ? String(format: "%.0f km/h", weather.windKPH) : String(format: "%.0f mph", weather.windKPH * 0.621371)
-    return weather.precipitationMM > 0.1 ? "\(temperature), wet" : "\(temperature), wind \(wind)"
-}
-
-func formatDuration(_ seconds: TimeInterval) -> String {
-    let minutes = Int(seconds / 60)
-    return minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h \(minutes % 60)m"
 }

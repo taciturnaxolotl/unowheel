@@ -1,3 +1,4 @@
+import OnewheelKit
 import SwiftUI
 import WidgetKit
 
@@ -16,10 +17,7 @@ struct BatteryProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<BatteryEntry>) -> Void) {
-        var snapshot = BoardSnapshot.load()
-        // Charging is only true while the app can see the board. If the
-        // estimate has passed, call it full rather than show a stale ETA.
-        if let full = snapshot?.fullAt, full < .now { snapshot?.fullAt = nil }
+        let snapshot = BoardSnapshot.load()
         // One entry per minute for the first hour, then hourly, so the coarse
         // "5m" / "2h" label stays right without the app having to wake.
         let now = Date.now
@@ -128,15 +126,7 @@ struct BatteryWidgetView: View {
     }
 
     private func headline(_ s: BoardSnapshot) -> String? {
-        if isCharging(s) {
-            if s.toppingOff == true || (s.batteryPercent ?? 0) >= 88 {
-                guard let done = s.doneAt else { return "Topping off" }
-                return done > entry.date ? "Full at \(done.formatted(date: .omitted, time: .shortened))" : "Fully charged"
-            }
-            if let full = s.fullAt, full > entry.date { return "90% at \(full.formatted(date: .omitted, time: .shortened))" }
-            return s.chargeWatts.map { "\($0) W" }
-        }
-        return s.range.map { "\($0) left" }
+        isCharging(s) ? chargeLine(s) : s.range.map { "\($0) left" }
     }
 
     private func small(_ s: BoardSnapshot) -> some View {
@@ -191,19 +181,9 @@ struct BatteryWidgetView: View {
         }
     }
 
-    /// "~25 min", "Topping off", or the charge power while we wait to estimate.
+    /// The charge estimate, or the charge power while we wait for one.
     private func chargeLine(_ s: BoardSnapshot) -> String {
-        if s.toppingOff == true || (s.batteryPercent ?? 0) >= 88 {
-            guard let done = s.doneAt else { return "Topping off" }
-            guard done > entry.date else { return "Fully charged" }
-            let minutes = max(1, Int((done.timeIntervalSince(entry.date) / 60).rounded()))
-            return "Topping off, ~\(minutes) min"
-        }
-        if let full = s.fullAt, full > entry.date {
-            let minutes = max(1, Int((full.timeIntervalSince(entry.date) / 60).rounded()))
-            return minutes < 60 ? "~\(minutes) min to 90%" : "~\(minutes / 60)h \(minutes % 60)m to 90%"
-        }
-        return s.chargeWatts.map { "\($0) W" } ?? "Charging"
+        s.chargePhase?.summary(at: entry.date) ?? s.chargeWatts.map { "\($0) W" } ?? "Charging"
     }
 
     private func medium(_ s: BoardSnapshot) -> some View {

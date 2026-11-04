@@ -49,15 +49,18 @@ public struct RangeEstimator: Codable, Equatable, Sendable {
     /// Share of regen the pack really gets back.
     public static let regenCredit = 0.25
 
+    /// Motor power as the pack feels it, with regen at its real credit.
+    public static func packWatts(_ watts: Double) -> Double { watts < 0 ? watts * regenCredit : watts }
+
     public init() {}
 
     /// Feeds one telemetry sample covering `seconds` of riding.
     public mutating func record(_ t: Telemetry, seconds: TimeInterval) {
-        guard seconds > 0, seconds < 10, let speed = t.speedKPH, speed >= Self.minimumSpeedKPH,
+        guard seconds > 0, seconds < Ride.maxSampleGap, let speed = t.speedKPH, speed >= Self.minimumSpeedKPH,
               let watts = t.motorWatts else { return }
         let hours = seconds / 3600
         rideKm += speed * hours
-        rideWh += (watts < 0 ? watts * Self.regenCredit : watts) * hours
+        rideWh += Self.packWatts(watts) * hours
         if rideKm >= 0.1 { fold() }
     }
 

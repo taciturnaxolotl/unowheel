@@ -193,7 +193,7 @@ let hydrusResponse = Handshake.parseHex("09 8e 56 04 11 2b 0b db 29 44 e7 24 28 
     @Test func estimatesFromPowerFirst() throws {
         var session = ChargeSession(startedAt: .distantPast)
         session.record(percent: 57, watts: 185, at: .distantPast)
-        let seconds = try #require(session.secondsToFull(packWattHours: 139))
+        let seconds = try #require(session.secondsToJump(packWattHours: 139))
         // 31 points to the jump at 88%, at 139 Wh / 100 / 185 W each.
         #expect(abs(seconds - 31 * 1.39 / 185 * 3600) < 1)
         #expect(!session.isMeasured)
@@ -208,18 +208,59 @@ let hydrusResponse = Handshake.parseHex("09 8e 56 04 11 2b 0b db 29 44 e7 24 28 
             session.record(percent: pct, watts: 187, at: start.addingTimeInterval(12 + Double(i) * 28))
         }
         #expect(session.isMeasured)
-        let seconds = try #require(session.secondsToFull(packWattHours: 139))
+        let seconds = try #require(session.secondsToJump(packWattHours: 139))
         #expect(abs(seconds - 18 * 28) < 1)
     }
 
     @Test func toppingOff() {
-        #expect(ChargeSession.isToppingOff(percent: 100, watts: 86))
-        // Low, noisy power at the end must not flip it back.
-        #expect(ChargeSession.isToppingOff(percent: 100, watts: 0))
-        #expect(!ChargeSession.isToppingOff(percent: 80, watts: 190))
+        #expect(ChargePhase(percent: 100) == .toppingOff(fullAt: nil))
+        #expect(ChargePhase(percent: 80) == .bulk(ninetyAt: nil, fullAt: nil))
         var session = ChargeSession()
         session.record(percent: 100, watts: 20)
-        #expect(session.secondsToFull(packWattHours: 139) == nil)
+        #expect(session.secondsToJump(packWattHours: 139) == nil)
+    }
+
+    /// A taper decaying from 150 W with the given time constant, one sample every 30 s.
+    static func taper(seconds tau: Double, minutes: Int, start: Date = Date(timeIntervalSince1970: 0)) -> ChargeSession {
+        var session = ChargeSession(startedAt: start)
+        for i in 0...(minutes * 2) {
+            let t = Double(i) * 30
+            session.record(percent: 100, watts: 150 * exp(-t / tau), at: start.addingTimeInterval(t))
+        }
+        return session
+    }
+
+    @Test func fitsTheTopOffTaper() throws {
+        let session = Self.taper(seconds: 600, minutes: 10)
+        #expect(abs(try #require(session.measuredTaperSeconds) - 600) < 5)
+        #expect(ChargeHistory(sessions: [session, Self.taper(seconds: 400, minutes: 10)]).taperSeconds != nil)
+        // Too short to trust.
+        #expect(Self.taper(seconds: 600, minutes: 2).measuredTaperSeconds == nil)
+    }
+
+    @Test func phaseCountsDownThroughTheTaper() throws {
+        let start = Date(timeIntervalSince1970: 0)
+        let session = Self.taper(seconds: 510, minutes: 8, start: start)
+        let now = try #require(session.samples.last?.date)
+        guard case let .toppingOff(fullAt) = session.phase(packWattHours: 148, now: now), let fullAt else {
+            Issue.record("expected a top-off estimate")
+            return
+        }
+        // Power is near 60 W after eight minutes; a trickle is 510 * ln(60 / 8) s, about 17 minutes, away.
+        #expect(abs(fullAt.timeIntervalSince(now) - 510 * log(60 / 8)) < 120)
+        #expect(Self.taper(seconds: 510, minutes: 40).phase(packWattHours: 148) == .full)
+    }
+
+    @Test func bulkPhaseAddsAWholeTaper() throws {
+        var session = ChargeSession(startedAt: .distantPast, typicalSecondsPerPercent: 30, typicalTaperSeconds: 500)
+        session.record(percent: 78, watts: 190, at: .distantPast)
+        let now = Date(timeIntervalSince1970: 0)
+        guard case let .bulk(ninetyAt?, fullAt?) = session.phase(packWattHours: 148, now: now) else {
+            Issue.record("expected bulk estimates")
+            return
+        }
+        #expect(ninetyAt.timeIntervalSince(now) == 300)
+        #expect(abs(fullAt.timeIntervalSince(ninetyAt) - 500 * log(150 / 8)) < 0.01)
     }
 
     @Test func voltageFromChargeCounters() throws {
@@ -663,7 +704,7 @@ let hydrusResponse = Handshake.parseHex("09 8e 56 04 11 2b 0b db 29 44 e7 24 28 
 
         var now = ChargeSession(startedAt: start, typicalSecondsPerPercent: history.secondsPerPercent)
         now.record(percent: 70, watts: 180, at: start)
-        #expect(abs(try #require(now.secondsToFull(packWattHours: 139)) - 18 * 30) < 0.01)
+        #expect(abs(try #require(now.secondsToJump(packWattHours: 139)) - 18 * 30) < 0.01)
     }
 
     @Test func oldFilesStillDecode() throws {
