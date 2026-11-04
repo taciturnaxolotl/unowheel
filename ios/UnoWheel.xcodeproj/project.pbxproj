@@ -23,6 +23,7 @@
 		6A85E92DDC8E265C6B3F408B /* LightsIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFF5DA7D8A532510766EE31E /* LightsIntent.swift */; };
 		6DA052936291834EFF123F23 /* UnoWheelWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 3BAEDA9FA11ED782C8FDDBA1 /* UnoWheelWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		6E296CC1C219EBFBD0C939B4 /* WidgetFaces.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5830A8B9A66A82C1CCD0060 /* WidgetFaces.swift */; };
+		757C550C34A46B4CA7D9A128 /* Cards.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E35B491DD8E478BA2442356 /* Cards.swift */; };
 		7B35FBEB8E33EE81FF8DD05F /* OnewheelKit in Frameworks */ = {isa = PBXBuildFile; productRef = BF99CDA47937E74370783800 /* OnewheelKit */; };
 		8CBAE7CC81CB7602F2844780 /* SharedModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5932ED0A9794DC4CFEE7E7BD /* SharedModels.swift */; };
 		8D471F407C4F6646521EC0B0 /* OnewheelKit in Frameworks */ = {isa = PBXBuildFile; productRef = 51A6FAF3E90B623281033AB4 /* OnewheelKit */; };
@@ -80,6 +81,7 @@
 		359B58DDDF56FA7D8A371421 /* CurfewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurfewView.swift; sourceTree = "<group>"; };
 		3BAEDA9FA11ED782C8FDDBA1 /* UnoWheelWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = UnoWheelWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		3D1A24D60E710982DA6A0D80 /* ScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerView.swift; sourceTree = "<group>"; };
+		3E35B491DD8E478BA2442356 /* Cards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Cards.swift; sourceTree = "<group>"; };
 		3F6EA69C07696FDF0922E8C7 /* UnlockStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnlockStore.swift; sourceTree = "<group>"; };
 		42F2379A461866784708DD42 /* ChargeRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChargeRecorder.swift; sourceTree = "<group>"; };
 		44C36F41820D5863016AC6E8 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -154,6 +156,7 @@
 				44C36F41820D5863016AC6E8 /* Assets.xcassets */,
 				EA6911E3150AAE3F32A51B38 /* BoardConnection.swift */,
 				09FAB40A1A7E79280B636C47 /* BoardView.swift */,
+				3E35B491DD8E478BA2442356 /* Cards.swift */,
 				42F2379A461866784708DD42 /* ChargeRecorder.swift */,
 				25BA9B00FD759D09B3FEE520 /* CurfewAlert.swift */,
 				359B58DDDF56FA7D8A371421 /* CurfewView.swift */,
@@ -314,6 +317,7 @@
 			files = (
 				D8490BC86BF7C525C86BB3C7 /* BoardConnection.swift in Sources */,
 				95D8A8F78F7D8FA510E78BA3 /* BoardView.swift in Sources */,
+				757C550C34A46B4CA7D9A128 /* Cards.swift in Sources */,
 				5CE9C08648DE24811E07D573 /* ChargeRecorder.swift in Sources */,
 				A3EBFAE50EA81E032D8D2EE5 /* CurfewAlert.swift in Sources */,
 				2F6541157E3E6A1E3E60028E /* CurfewView.swift in Sources */,

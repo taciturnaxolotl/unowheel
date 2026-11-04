@@ -187,11 +187,12 @@ struct RideDetailView: View {
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal)
-            VStack(spacing: 16) {
+            VStack(spacing: 12) {
                 if ride.hasRoute {
                     RideMap(ride: ride)
                         .frame(height: 320)
                         .clipShape(.rect(cornerRadius: 24))
+                        .padding(.bottom, 8)
                 } else {
                     Label("No map. The phone recorded no location for this ride; check location access.", systemImage: "location.slash")
                         .font(.subheadline)
@@ -200,7 +201,7 @@ struct RideDetailView: View {
                         .padding(14)
                         .background(.fill.tertiary, in: .rect(cornerRadius: 16))
                 }
-                stats
+                details
                 if ride.points.count > 2 { RideCharts(ride: ride) }
             }
             .padding()
@@ -230,38 +231,46 @@ struct RideDetailView: View {
         }
     }
 
-    private var stats: some View {
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-            RideStat(title: "Distance", value: units.distance(ride.distanceKm))
-            RideStat(title: "Time", value: Units.duration(ride.duration))
-            RideStat(title: "Top speed", value: units.speed(ride.topSpeedKPH))
-            RideStat(title: "Average", value: units.speed(ride.averageMovingKPH))
-            if let used = ride.batteryUsed {
-                RideStat(title: "Battery used", value: "\(used)%")
-            }
-            RideStat(title: "Moving", value: Units.duration(ride.movingTime))
-            if ride.hasPower {
-                RideStat(title: "Energy", value: String(format: "%.0f Wh", ride.energyWh))
-                RideStat(title: "Regen", value: String(format: "%.1f Wh", ride.regenWh))
-                if let rate = ride.whPerKm {
-                    RideStat(title: "Efficiency", value: units.efficiency(rate))
-                }
-                if let peak = ride.peakWatts {
-                    RideStat(title: "Peak power", value: String(format: "%.0f W", peak))
-                }
-            }
-            if let pushback = ride.pushbackKPH {
-                RideStat(title: "Pushback from", value: units.speed(pushback))
-            }
-            if let weather = ride.weather {
-                RideStat(title: "Weather", value: units.weather(weather))
-            }
-            if let gain = ride.elevationGainM {
-                RideStat(title: "Climbed", value: units.height(gain))
-            }
-            if let motor = ride.maxMotorTempC {
-                RideStat(title: "Hottest motor", value: units.temperatureLabel(motor))
-            }
+    /// Related numbers share a card; the odd ones out are tiles.
+    @ViewBuilder private var details: some View {
+        ReadingsCard(title: "Ride", readings: [
+            ("Distance", units.distance(ride.distanceKm)),
+            ("Moving", Units.duration(ride.movingTime)),
+            ("Climbed", ride.elevationGainM.map(units.height)),
+        ])
+        ReadingsCard(title: "Speed", readings: [
+            ("Average", units.speed(ride.averageMovingKPH)),
+            ("Top", units.speed(ride.topSpeedKPH)),
+            ("Pushback", ride.pushbackKPH.map(units.speed)),
+        ])
+        if ride.hasPower {
+            ReadingsCard(title: "Battery", readings: [
+                ("Used", ride.batteryUsed.map { "\($0)%" }),
+                ("Drawn", String(format: "%.0f Wh", ride.energyWh)),
+                ("Regen", String(format: "%.1f Wh", ride.regenWh)),
+            ])
+            StatGrid(stats: [
+                ("Efficiency", ride.whPerKm.map(units.efficiency)),
+                ("Peak power", ride.peakWatts.map { String(format: "%.0f W", $0) }),
+            ])
+        } else if let used = ride.batteryUsed {
+            Stat("Battery used", "\(used)%")
+        }
+        if ride.maxMotorTempC != nil {
+            ReadingsCard(title: "Highest temperature", readings: [
+                ("Motor", ride.maxMotorTempC.map(units.temperatureLabel)),
+                ("Controller", ride.maxControllerTempC.map(units.temperatureLabel)),
+                ("Battery", ride.points.compactMap(\.batteryTempC).max().map(units.temperatureLabel)),
+            ])
+        }
+        if let weather = ride.weather {
+            ReadingsCard(title: "Weather", readings: [
+                ("Air", units.temperatureLabel(Int(weather.temperatureC.rounded()))),
+                ("Wind", units.speed(weather.windKPH)),
+                weather.precipitationMM > 0.1
+                    ? ("Rain", String(format: "%.1f mm", weather.precipitationMM))
+                    : ("Humidity", weather.humidityPercent.map { String(format: "%.0f%%", $0) }),
+            ])
         }
     }
 }
@@ -324,7 +333,7 @@ private struct RideChartSpec {
             unit = units.temperatureUnit
             series = [line("Motor", .red) { $0.motorTempC.map { units.temperature(Double($0)) } },
                       line("Controller", .purple) { $0.controllerTempC.map { units.temperature(Double($0)) } }]
-            summary = ("Hottest motor", units.temperature(Double(motor)),
+            summary = ("Highest motor temp", units.temperature(Double(motor)),
                        ride.maxControllerTempC.map { "Controller \(units.temperatureLabel($0))" })
         case .pitch:
             guard let peak = ride.peakNoseUp else { return nil }
@@ -359,7 +368,7 @@ private struct RideCharts: View {
             }
         }
         .padding(16)
-        .background(.fill.tertiary, in: .rect(cornerRadius: 20))
+        .background(.fill.tertiary, in: .rect(cornerRadius: 24))
     }
 }
 
@@ -572,23 +581,6 @@ private struct FrequencyLegend: View {
         .font(.caption2.weight(.semibold))
         .padding(.horizontal, 8).padding(.vertical, 5)
         .background(.ultraThinMaterial, in: .capsule)
-    }
-}
-
-private struct RideStat: View {
-    let title: String
-    let value: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text(value).font(.title3.weight(.semibold).monospacedDigit())
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(.fill.tertiary, in: .rect(cornerRadius: 16))
     }
 }
 

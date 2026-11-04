@@ -509,8 +509,9 @@ struct BoardView: View {
                 TiltCard(noseUp: t.pitch.map { -$0 }, lightsOn: lightsShown)
                 Stat("Trip", t.tripKilometres.map(units.distance), icon: "point.topleft.down.to.point.bottomright.curvepath")
             }
-            TemperatureCard(readings: [("Motor", t.motorTemperatureC), ("Controller", t.controllerTemperatureC),
-                                       ("Battery", t.batteryTemperatureC)], units: units)
+            ReadingsCard(title: "Temperature", readings: [("Motor", t.motorTemperatureC.map(units.temperatureLabel)),
+                                                          ("Controller", t.controllerTemperatureC.map(units.temperatureLabel)),
+                                                          ("Battery", t.batteryTemperatureC.map(units.temperatureLabel))])
             LazyVGrid(columns: columns, spacing: 12) {
                 Stat("Trip used", t.tripAmpHours.map { String(format: "%.2f Ah", $0) }, icon: "minus.circle")
                 Stat("Trip regen", t.tripRegenAmpHours.map { String(format: "%.2f Ah", $0) }, icon: "plus.circle")
@@ -602,61 +603,6 @@ private struct ChargeChart: View {
                 AxisValueLabel(format: .dateTime.hour().minute())
             }
         }
-    }
-}
-
-private struct BatteryRing: View {
-    let percent: Int
-    let tint: Color
-
-    var body: some View {
-        ZStack {
-            Circle().stroke(.fill.secondary, lineWidth: 11)
-            Circle()
-                .trim(from: 0, to: Double(max(0, min(percent, 100))) / 100)
-                .stroke(tint.gradient, style: StrokeStyle(lineWidth: 11, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .animation(.easeOut, value: percent)
-            VStack(spacing: 0) {
-                Text("\(percent)")
-                    .font(.system(size: 34, weight: .semibold, design: .rounded).monospacedDigit())
-                    .contentTransition(.numericText())
-                Text("% battery")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding(6)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Battery \(percent) percent")
-    }
-}
-
-/// Motor, controller and pack side by side in one card.
-private struct TemperatureCard: View {
-    let readings: [(name: String, celsius: Int?)]
-    let units: Units
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Temperature").font(.caption).foregroundStyle(.secondary)
-            // Outer columns sit just inside the edges, the middle centred between.
-            HStack(alignment: .firstTextBaseline) {
-                ForEach(Array(readings.enumerated()), id: \.offset) { index, reading in
-                    if index > 0 { Spacer(minLength: 8) }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(reading.celsius.map(units.temperatureLabel) ?? "–")
-                            .font(.title3.monospacedDigit().weight(.medium))
-                            .contentTransition(.numericText())
-                        Text(reading.name).font(.caption2).foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .padding(.horizontal, 14)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(.fill.quaternary, in: .rect(cornerRadius: 14))
     }
 }
 
@@ -754,32 +700,6 @@ private struct OnewheelProfile: View {
                 path.closeSubpath()
             }
         }
-    }
-}
-
-private struct Stat: View {
-    let title: String
-    let value: String?
-    let icon: String
-
-    init(_ title: String, _ value: String?, icon: String) {
-        self.title = title
-        self.value = value
-        self.icon = icon
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text(value ?? "–")
-                .font(.title3.monospacedDigit().weight(.medium))
-                .contentTransition(.numericText())
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(.fill.quaternary, in: .rect(cornerRadius: 14))
     }
 }
 
