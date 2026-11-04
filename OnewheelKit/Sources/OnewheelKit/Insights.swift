@@ -22,7 +22,7 @@ extension Telemetry {
     }
 }
 
-/// Wh per km as a function of how fast you ride and how cold it is, fitted
+/// Wh per km as a function of how fast you ride and how cold the cells are, fitted
 /// to your rides by weighted least squares. Air drag grows with speed and
 /// cold cells deliver less, so both push the rate up.
 public struct EfficiencyModel: Equatable, Sendable {
@@ -99,11 +99,11 @@ public struct RideInsights: Equatable, Sendable {
         usualKPH = moving > 0 ? recent.reduce(0) { $0 + $1.distanceKm } / (moving / 3600) : nil
     }
 
-    /// Wh per km you can expect riding the way you usually do, at the
-    /// board's temperature now. Nil until the model has enough rides.
-    public func predictedWhPerKm(now t: Telemetry) -> Double? {
+    /// Wh per km you can expect riding the way you usually do with the pack
+    /// at `temperatureC`. Nil until the model has enough rides.
+    public func predictedWhPerKm(temperatureC: Double?) -> Double? {
         guard let efficiency, let usualKPH else { return nil }
-        return efficiency.whPerKm(speedKPH: usualKPH, temperatureC: t.boardTemperatureC)
+        return efficiency.whPerKm(speedKPH: usualKPH, temperatureC: temperatureC)
     }
 
     /// How many of your usual rides the range covers.
@@ -120,10 +120,13 @@ public struct ChargeHistory: Equatable, Sendable {
     /// Charger energy per percent. Drifting up over months means the pack
     /// is losing capacity, or charging is getting less efficient.
     public let wattHoursPerPercent: Double?
+    /// How fast the top-off taper decays, from charges that recorded it.
+    public let taperSeconds: Double?
 
     public init(sessions: [ChargeSession]) {
         secondsPerPercent = Self.median(sessions.compactMap(\.measuredSecondsPerPercent))
         wattHoursPerPercent = Self.median(sessions.compactMap(\.measuredWattHoursPerPercent))
+        taperSeconds = Self.median(sessions.compactMap(\.measuredTaperSeconds))
     }
 
     static func median(_ values: [Double]) -> Double? {

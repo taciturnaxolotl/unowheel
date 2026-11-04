@@ -236,6 +236,7 @@ struct BoardView: View {
     private var chargingCard: some View {
         let session = connection.chargeSession
         let seconds = session?.secondsToFull(packWattHours: t.model.packWattHours)
+        let toDone = session?.secondsToDone(packWattHours: t.model.packWattHours)
         return VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -244,13 +245,28 @@ struct BoardView: View {
                         .foregroundStyle(.green)
                         .symbolEffect(.pulse, options: .repeating)
                     if connection.isToppingOff {
-                        Text("Topping off")
-                            .font(.system(size: 36, weight: .semibold, design: .rounded))
+                        if session?.isDone == true {
+                            Text("Full").font(.system(size: 44, weight: .semibold, design: .rounded))
+                            Text("The charger has finished topping off.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        } else if let toDone, toDone > 0 {
+                            Text(Self.duration(toDone))
+                                .font(.system(size: 44, weight: .semibold, design: .rounded).monospacedDigit())
+                                .contentTransition(.numericText())
+                            Text("topping off, full about \(Date.now.addingTimeInterval(toDone).formatted(date: .omitted, time: .shortened))")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("Topping off")
+                                .font(.system(size: 36, weight: .semibold, design: .rounded))
+                        }
                     } else if let seconds, seconds > 0 {
                         Text(Self.duration(seconds))
                             .font(.system(size: 44, weight: .semibold, design: .rounded).monospacedDigit())
                             .contentTransition(.numericText())
-                        Text("to 90%, about \(Date.now.addingTimeInterval(seconds).formatted(date: .omitted, time: .shortened))")
+                        Text(toDone.map { "to 90% at \(Date.now.addingTimeInterval(seconds).formatted(date: .omitted, time: .shortened)), full about \(Date.now.addingTimeInterval($0).formatted(date: .omitted, time: .shortened))" }
+                             ?? "to 90%, about \(Date.now.addingTimeInterval(seconds).formatted(date: .omitted, time: .shortened))")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     } else if t.batteryPercent == 100 {

@@ -26,7 +26,9 @@ final class ChargeRecorder {
         }
         guard live, let percent = t.batteryPercent else { return }
         if current == nil {
-            current = ChargeSession(board: board, typicalSecondsPerPercent: history(for: board).secondsPerPercent)
+            let history = history(for: board)
+            current = ChargeSession(board: board, typicalSecondsPerPercent: history.secondsPerPercent,
+                                    typicalTaperSeconds: history.taperSeconds)
             savedSamples = 0
         }
         current?.record(percent: percent, watts: t.chargingWatts, volts: volts, batteryTempC: t.batteryTemperatureC)

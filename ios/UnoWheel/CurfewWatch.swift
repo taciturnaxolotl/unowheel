@@ -12,6 +12,8 @@ final class CurfewWatch {
     @ObservationIgnored private var route: (Curfew.Route, at: Date)?
     @ObservationIgnored private var routing = false
     @ObservationIgnored private var sounded: Set<Curfew.Warning> = []
+    /// When the ride last gained a clear minute in hand; nil while it hasn't.
+    @ObservationIgnored private var slackSince: Date?
     @ObservationIgnored private let alert = CurfewAlert()
     @ObservationIgnored var log: (String) -> Void = { _ in } {
         didSet { alert.log = log }
@@ -21,6 +23,9 @@ final class CurfewWatch {
     /// Directions are refreshed this often, or after this far.
     private static let routeFreshness: TimeInterval = 15
     private static let routeDistance = 25.0
+    /// Slack has to last this long to re-arm, so one optimistic fix or a
+    /// fresh route doesn't count as having turned for home.
+    private static let slackHold: TimeInterval = 30
 
     init() {
         settings = UserDefaults.standard.data(forKey: Self.key)
@@ -31,10 +36,17 @@ final class CurfewWatch {
         self.settings = settings
         UserDefaults.standard.set(try? JSONEncoder().encode(settings), forKey: Self.key)
         route = nil
-        if settings.enabled { Task { await alert.requestPermission() } }
+        if settings.enabled {
+            Task { await alert.requestPermission() }
+        } else {
+            alert.silence()
+        }
     }
 
     /// Call once a second with the ride's latest fix; nil when no ride is on.
+    /// A ringing alarm is never stopped from here: only you stop it. A ride
+    /// can end on a dropped connection, and fixes wander, neither of which
+    /// means you've made it home.
     func update(location: CLLocation?, now: Date = .now) {
         guard let location else {
             route = nil
@@ -48,18 +60,22 @@ final class CurfewWatch {
         }
         self.status = status
         refreshRoute(from: here, now: now)
+        if status.hasSlack {
+            if slackSince == nil { slackSince = now }
+            if let since = slackSince, now.timeIntervalSince(since) >= Self.slackHold { sounded = [] }
+        } else {
+            slackSince = nil
+        }
         if let warning = status.warning, sounded.insert(warning).inserted {
             Task { await alert.sound(status) }
-        } else if status.hasSlack {
-            rearm(showing: status)
         }
     }
 
-    /// Re-arms the warnings and stops any alarm, leaving `status` as given.
+    /// Re-arms the warnings for the next ride, leaving `status` as given.
     private func rearm(showing status: Curfew.Status?) {
         self.status = status
         sounded = []
-        alert.silence()
+        slackSince = nil
     }
 
     private func refreshRoute(from here: Curfew.Place, now: Date) {

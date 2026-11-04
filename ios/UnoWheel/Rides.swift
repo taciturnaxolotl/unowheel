@@ -117,6 +117,8 @@ final class RideRecorder: NSObject {
     private var lastFix: CLLocation?
     /// Last usable fix while a ride is on; nil otherwise.
     private(set) var latestFix: CLLocation?
+    /// Where the phone last knew it was, ride or not.
+    var lastKnownCoordinate: CLLocationCoordinate2D? { latestFix?.coordinate ?? manager.location?.coordinate }
     private static let fixFreshness: TimeInterval = 3
     /// Fixes less accurate than this are recorded as accuracy only, which
     /// tells a weak signal apart from no fixes at all.

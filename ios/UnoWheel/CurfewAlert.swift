@@ -20,7 +20,13 @@ final class CurfewAlert {
 
     func sound(_ status: Curfew.Status) async {
         log("curfew: \(status.headline), \(status.detail)")
-        silence()
+        // Going from "head home" to "you'll be late" used to stop the first
+        // alarm to ring the second, which read as the alarm switching itself
+        // off. Leave it ringing and say the news in a notification.
+        if isRinging {
+            await notify(status)
+            return
+        }
         if #available(iOS 26.1, *), AlarmManager.shared.authorizationState == .authorized {
             do {
                 try await ring(status)
@@ -29,6 +35,22 @@ final class CurfewAlert {
                 log("curfew alarm failed, sending a notification: \(error.localizedDescription)")
             }
         }
+        await notify(status)
+    }
+
+    /// True while the last alarm is still waiting to ring or ringing.
+    private var isRinging: Bool {
+        guard let id = ringing else { return false }
+        if #available(iOS 26.1, *),
+           let alarm = (try? AlarmManager.shared.alarms)?.first(where: { $0.id == id }),
+           alarm.state == .alerting || alarm.state == .scheduled {
+            return true
+        }
+        ringing = nil
+        return false
+    }
+
+    private func notify(_ status: Curfew.Status) async {
         let content = UNMutableNotificationContent()
         content.title = status.headline
         content.body = status.detail

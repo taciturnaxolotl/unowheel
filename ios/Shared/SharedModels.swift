@@ -20,6 +20,8 @@ struct BoardSnapshot: Codable, Equatable {
     /// Estimated time the pack will be full, rounded to the minute.
     var fullAt: Date? = nil
     var toppingOff: Bool? = nil
+    /// When the top-off taper should finish and the pack is truly full.
+    var doneAt: Date? = nil
     var lastRide: RideSummary? = nil
     var connected: Bool
     var updatedAt: Date
@@ -96,6 +98,7 @@ struct RideAttributes: ActivityAttributes {
         var chargeWatts: Int = 0
         var fullAt: Date? = nil
         var toppingOff: Bool = false
+        var doneAt: Date? = nil
         var lightsOn: Bool = false
         /// This ride, from the recorder: distance text and minutes moving.
         var rideDistance: String = ""

@@ -236,7 +236,11 @@ private struct LockScreenRide: View {
 
     private func mainLine(_ state: RideAttributes.ContentState) -> String {
         if state.state == .charging {
-            if state.toppingOff || state.batteryPercent >= 88 { return "Topping off" }
+            if state.toppingOff || state.batteryPercent >= 88 {
+                guard let done = state.doneAt else { return "Topping off" }
+                guard done > .now else { return "Fully charged" }
+                return "Topping off, ~\(max(1, Int((done.timeIntervalSinceNow / 60).rounded()))) min"
+            }
             if let full = state.fullAt, full > .now {
                 let minutes = max(1, Int((full.timeIntervalSinceNow / 60).rounded()))
                 return "~\(minutes) min to 90%"

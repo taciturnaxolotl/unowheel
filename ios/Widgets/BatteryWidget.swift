@@ -129,7 +129,10 @@ struct BatteryWidgetView: View {
 
     private func headline(_ s: BoardSnapshot) -> String? {
         if isCharging(s) {
-            if s.toppingOff == true || (s.batteryPercent ?? 0) >= 88 { return "Topping off" }
+            if s.toppingOff == true || (s.batteryPercent ?? 0) >= 88 {
+                guard let done = s.doneAt else { return "Topping off" }
+                return done > entry.date ? "Full at \(done.formatted(date: .omitted, time: .shortened))" : "Fully charged"
+            }
             if let full = s.fullAt, full > entry.date { return "90% at \(full.formatted(date: .omitted, time: .shortened))" }
             return s.chargeWatts.map { "\($0) W" }
         }
@@ -190,7 +193,12 @@ struct BatteryWidgetView: View {
 
     /// "~25 min", "Topping off", or the charge power while we wait to estimate.
     private func chargeLine(_ s: BoardSnapshot) -> String {
-        if s.toppingOff == true || (s.batteryPercent ?? 0) >= 88 { return "Topping off" }
+        if s.toppingOff == true || (s.batteryPercent ?? 0) >= 88 {
+            guard let done = s.doneAt else { return "Topping off" }
+            guard done > entry.date else { return "Fully charged" }
+            let minutes = max(1, Int((done.timeIntervalSince(entry.date) / 60).rounded()))
+            return "Topping off, ~\(minutes) min"
+        }
         if let full = s.fullAt, full > entry.date {
             let minutes = max(1, Int((full.timeIntervalSince(entry.date) / 60).rounded()))
             return minutes < 60 ? "~\(minutes) min to 90%" : "~\(minutes / 60)h \(minutes % 60)m to 90%"

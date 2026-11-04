@@ -636,7 +636,21 @@ let hydrusResponse = Handshake.parseHex("09 8e 56 04 11 2b 0b db 29 44 e7 24 28 
         #expect(abs(try #require(insights.usualKm) - 2) < 0.001)
         #expect(abs(try #require(insights.usualKPH) - 12) < 0.1)
         #expect(insights.usualRidesLeft(rangeKm: 9) == 4)
-        #expect(insights.predictedWhPerKm(now: Telemetry()) == nil)
+        #expect(insights.predictedWhPerKm(temperatureC: 15) == nil)
+    }
+
+    @Test func coldIsMeasuredFromTheCellsNotTheAir() throws {
+        // Cell temperature sets the pack's resistance; the weather only hints at it.
+        let rides = (0..<8).map { i -> Ride in
+            let cells = 4 + i * 2
+            var r = ride(start: Double(i) * 10_000, kph: 12, rate: 6 + 0.2 * Double(max(0, 20 - cells)), tempC: cells)
+            r.weather = Weather(temperatureC: 15, windKPH: 0, precipitationMM: 0)
+            return r
+        }
+        let model = try #require(EfficiencyModel(rides: rides))
+        #expect(abs(model.perDegreeCold - 0.2) < 0.03)
+        #expect(rides[0].airTemperatureC == 15)
+        #expect(rides[0].startTemperatureC == 4)
     }
 
     @Test func learnsChargeRateAndEnergy() throws {

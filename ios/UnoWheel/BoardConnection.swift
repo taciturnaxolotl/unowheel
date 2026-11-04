@@ -84,7 +84,11 @@ final class BoardConnection: NSObject {
     var isToppingOff: Bool { ChargeSession.isToppingOff(percent: telemetry.batteryPercent, watts: telemetry.chargingWatts) }
 
     var insights: RideInsights? { rides.insights(for: boardName) }
-    var rangeKm: Double? { range.rangeKm(for: shown, predicted: insights?.predictedWhPerKm(now: shown)) }
+    var rangeKm: Double? {
+        range.rangeKm(for: shown, predicted: insights?.predictedWhPerKm(temperatureC: shown.boardTemperatureC ?? airTemperatureC))
+    }
+    /// The air outside now; stands in for the pack when the board hasn't reported its temperature.
+    private(set) var airTemperatureC: Double?
     var isRangeLearned: Bool { range.isLearned || insights?.efficiency != nil }
 
     /// Stats saved from the last time this board was connected.
@@ -139,6 +143,8 @@ final class BoardConnection: NSObject {
     @ObservationIgnored private var mirrorTask: Task<Void, Never>?
     @ObservationIgnored private var lastTick = Date.now
     @ObservationIgnored private var lastRangeSave = Date.now
+    @ObservationIgnored private var lastWeatherLookup = Date.distantPast
+    static let weatherInterval: TimeInterval = 2 * 3600
     /// Set when you skip unlocking a board, so it isn't grabbed straight back.
     /// Cleared after the app has been away for a while.
     @ObservationIgnored private var autoConnectPaused = false
@@ -176,6 +182,7 @@ final class BoardConnection: NSObject {
         recorder.update(board: boardName, telemetry: telemetry, volts: packVolts, live: isLive, now: now)
         if isRecording != recorder.isRecording { isRecording = recorder.isRecording }
         curfew.update(location: recorder.latestFix, now: now)
+        refreshAirTemperature(now: now)
         guard isConnected else { return }
         if phase == .unlocked { voltage.record(telemetry, at: now) }
         charges.update(board: boardName, telemetry: telemetry, volts: packVolts, live: phase == .unlocked)
@@ -185,6 +192,22 @@ final class BoardConnection: NSObject {
         }
         if phase == .unlocked, now.timeIntervalSince(lastSeenAt ?? .distantPast) > 15 { saveCache() }
         syncMirror()
+    }
+
+    /// Checks the weather where the phone is every couple of hours while the app runs.
+    private func refreshAirTemperature(now: Date) {
+        guard now.timeIntervalSince(lastWeatherLookup) > Self.weatherInterval else { return }
+        let ridden = rides.rides.lazy.compactMap { $0.points.last(where: \.hasLocation)?.coordinate }.first
+        guard let coordinate = recorder.lastKnownCoordinate ?? ridden else { return }
+        lastWeatherLookup = now
+        Task {
+            guard let weather = await WeatherLookup.weather(at: coordinate, on: now) else {
+                // Offline or rate limited: try again in five minutes.
+                lastWeatherLookup = now.addingTimeInterval(5 * 60 - Self.weatherInterval)
+                return
+            }
+            airTemperatureC = weather.temperatureC
+        }
     }
 
     private func syncMirror() {

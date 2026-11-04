@@ -225,6 +225,9 @@ public struct Ride: Codable, Identifiable, Equatable, Sendable {
             ?? weather?.temperatureC
     }
 
+    /// The air the ride started in, from the weather lookup.
+    public var airTemperatureC: Double? { weather?.temperatureC }
+
     /// Metres climbed, from the barometer when the ride has it, else GPS
     /// altitude. Wobble under 2 m is ignored.
     public var elevationGainM: Double? {

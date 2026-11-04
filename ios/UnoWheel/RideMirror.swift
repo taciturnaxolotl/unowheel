@@ -44,15 +44,17 @@ final class RideMirror {
         let range = rangeKm.map(formatRange)
         let toppingOff = ChargeSession.isToppingOff(percent: t.batteryPercent, watts: t.chargingWatts)
         let fullAt = toppingOff ? nil : charge?.secondsToFull(packWattHours: t.model.packWattHours).map { Self.minute(.now + $0) }
+        let doneAt = charge?.secondsToDone(packWattHours: t.model.packWattHours).map { Self.minute(.now + $0) }
         if unlocked, !t.isCharging, let speed = currentSpeed(t), speed > 0 {
             topSpeed = max(topSpeed, speed)
             if rideStartedAt == nil { rideStartedAt = .now }
             rideTrip = formattedTrip(t)
         }
-        updateSnapshot(name: name, telemetry: t, connected: unlocked, range: range, fullAt: fullAt, toppingOff: toppingOff)
+        updateSnapshot(name: name, telemetry: t, connected: unlocked, range: range, fullAt: fullAt, doneAt: doneAt, toppingOff: toppingOff)
         if unlocked {
             updateActivity(name: name, telemetry: t, range: range, rangeLearned: rangeLearned,
-                           startedAt: startedAt ?? .now, fullAt: fullAt, toppingOff: toppingOff, ride: ride)
+                           startedAt: startedAt ?? .now, fullAt: fullAt, doneAt: doneAt, chargeDone: charge?.isDone ?? false,
+                           toppingOff: toppingOff, ride: ride)
         } else {
             endActivity()
         }
@@ -99,7 +101,7 @@ final class RideMirror {
         endActivity()
     }
 
-    private func updateSnapshot(name: String, telemetry t: Telemetry, connected: Bool, range: String?, fullAt: Date?, toppingOff: Bool) {
+    private func updateSnapshot(name: String, telemetry t: Telemetry, connected: Bool, range: String?, fullAt: Date?, doneAt: Date?, toppingOff: Bool) {
         let previous = lastSnapshot ?? BoardSnapshot.load()
         var snapshot = BoardSnapshot(
             name: name,
@@ -113,6 +115,7 @@ final class RideMirror {
             chargeWatts: t.chargingWatts.map { Int(($0 / 5).rounded()) * 5 },
             fullAt: t.isCharging ? fullAt : nil,
             toppingOff: t.isCharging && toppingOff,
+            doneAt: t.isCharging ? doneAt : nil,
             lastRide: previous?.lastRide,
             connected: connected,
             updatedAt: previous?.updatedAt ?? .now
@@ -135,7 +138,7 @@ final class RideMirror {
     }
 
     private func updateActivity(name: String, telemetry t: Telemetry, range: String?, rangeLearned: Bool,
-                                startedAt: Date, fullAt: Date?, toppingOff: Bool, ride: Ride?) {
+                                startedAt: Date, fullAt: Date?, doneAt: Date?, chargeDone: Bool, toppingOff: Bool, ride: Ride?) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
             if !reportedDisabled {
                 reportedDisabled = true
@@ -161,6 +164,7 @@ final class RideMirror {
             chargeWatts: Int(((t.chargingWatts ?? 0) / 5).rounded()) * 5,
             fullAt: t.isCharging ? fullAt : nil,
             toppingOff: t.isCharging && toppingOff,
+            doneAt: t.isCharging ? doneAt : nil,
             lightsOn: t.lightsOn ?? false,
             rideDistance: ride.map { formatDistance($0.distanceKm, metric: metric) } ?? "",
             rideMinutes: ride.map { Int($0.movingTime / 60) } ?? 0
@@ -171,7 +175,7 @@ final class RideMirror {
 
         if let activity, activity.activityState == .active {
             let id = activity.id
-            let alert = alert(for: t, speed: speed, max: state.speedMax)
+            let alert = alert(for: t, speed: speed, max: state.speedMax, chargeDone: chargeDone)
             Task {
                 if let alert {
                     await Self.find(id)?.update(content, alertConfiguration: alert)
@@ -200,7 +204,7 @@ final class RideMirror {
 
     /// One-off alerts that light up the lock screen. Each fires once per
     /// activity, except pushback, which can repeat after a minute.
-    private func alert(for t: Telemetry, speed: Int, max: Int) -> AlertConfiguration? {
+    private func alert(for t: Telemetry, speed: Int, max: Int, chargeDone: Bool) -> AlertConfiguration? {
         func once(_ key: String, _ title: String, _ body: String) -> AlertConfiguration? {
             guard !alertsFired.contains(key) else { return nil }
             alertsFired.insert(key)
@@ -212,6 +216,7 @@ final class RideMirror {
         }
         let battery = t.batteryPercent ?? 100
         if t.isCharging {
+            if chargeDone { return once("done", "Fully charged", "The charger has finished topping off.") }
             if battery >= 90 { return once("charged", "Charged to 90%", "Unplug now, or leave it to top off.") }
             return nil
         }
