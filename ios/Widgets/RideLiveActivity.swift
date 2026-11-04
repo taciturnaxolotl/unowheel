@@ -8,126 +8,99 @@ struct RideLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: RideAttributes.self) { context in
             ActivityContent(context: context)
-                .activityBackgroundTint(.black.opacity(0.65))
-                .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
             let state = context.state
+            let charging = state.state == .charging
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    if state.state == .charging {
-                        Label("\(state.chargeWatts) W", systemImage: "bolt.fill")
-                            .font(.headline.monospacedDigit())
+                    if charging {
+                        Label("\(state.batteryPercent)%", systemImage: "bolt.fill")
+                            .font(.title2.weight(.semibold).monospacedDigit())
                             .foregroundStyle(.green)
                             .padding(.leading, 4)
                     } else {
-                        SpeedReadout(state: state, size: 40)
-                            .padding(.leading, 4)
+                        SpeedReadout(state: state, size: 40).padding(.leading, 4)
                     }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    VStack(alignment: .trailing, spacing: 4) {
-                        BatteryPill(percent: state.batteryPercent)
-                        if !state.range.isEmpty {
-                            Text("\(state.range) left")
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
+                    if !charging {
+                        Text("\(state.batteryPercent)%")
+                            .font(.title2.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(batteryColor(state.batteryPercent))
+                            .padding(.trailing, 4)
                     }
-                    .padding(.trailing, 4)
-                }
-                DynamicIslandExpandedRegion(.center) {
-                    StateBadge(state: state.state)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    if state.state == .charging {
-                        ChargeCountdown(phase: state.chargePhase)
-                            .font(.callout.monospacedDigit())
-                    } else {
-                        HStack(spacing: 12) {
-                            if !state.rideDistance.isEmpty {
-                                Label(state.rideDistance, systemImage: "point.topleft.down.to.point.bottomright.curvepath")
-                                Label("\(state.rideMinutes)m", systemImage: "timer")
-                                Label("\(state.topSpeed) top", systemImage: "gauge.with.needle")
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            BatteryBar(percent: state.batteryPercent, tint: charging ? .green : batteryColor(state.batteryPercent))
+                            Group {
+                                if charging {
+                                    ChargeCountdown(phase: state.chargePhase)
+                                } else if !state.range.isEmpty {
+                                    Text("\(state.range) left")
+                                }
                             }
-                            Spacer()
-                            LightsButton(on: state.lightsOn)
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
                         }
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .padding(.horizontal, 4)
+                        if !charging { LightsButton(on: state.lightsOn) }
                     }
+                    .padding(.horizontal, 4)
                 }
             } compactLeading: {
-                HStack(spacing: 3) {
-                    Image(systemName: state.state.symbol)
-                        .foregroundStyle(stateColor(state.state))
-                    if state.state != .charging {
-                        Text("\(state.speed)")
-                            .font(.body.weight(.semibold).monospacedDigit())
-                            .contentTransition(.numericText())
-                    }
+                if charging {
+                    Image(systemName: "bolt.fill").foregroundStyle(.green)
+                } else {
+                    Text("\(state.speed)")
+                        .font(.body.weight(.semibold).monospacedDigit())
+                        .contentTransition(.numericText())
                 }
             } compactTrailing: {
                 Text("\(state.batteryPercent)%")
                     .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(batteryColor(state.batteryPercent))
+                    .foregroundStyle(charging ? .green : batteryColor(state.batteryPercent))
             } minimal: {
-                Gauge(value: Double(state.batteryPercent), in: 0...100) {
-                    EmptyView()
-                }
-                .gaugeStyle(.accessoryCircularCapacity)
-                .tint(batteryColor(state.batteryPercent))
+                Gauge(value: Double(state.batteryPercent), in: 0...100) { EmptyView() }
+                    .gaugeStyle(.accessoryCircularCapacity)
+                    .tint(charging ? .green : batteryColor(state.batteryPercent))
             }
         }
         .supplementalActivityFamilies([.small])
     }
 }
 
-func stateColor(_ state: RideState) -> Color {
-    switch state {
-    case .riding: .orange
-    case .braking: .green
-    case .stopped: .secondary
-    case .charging: .green
-    }
-}
-
-/// Picks the layout: the full card on the phone, a compact one on the watch.
+/// The phone gets the full row; the watch's Smart Stack gets speed and battery.
 private struct ActivityContent: View {
     @Environment(\.activityFamily) private var family
     let context: ActivityViewContext<RideAttributes>
 
     var body: some View {
         switch family {
-        case .small:
-            WatchRide(state: context.state)
-        default:
-            LockScreenRide(context: context).padding(16)
+        case .small: WatchRide(state: context.state)
+        default: RideLockScreen(boardName: context.attributes.boardName, state: context.state)
         }
     }
 }
 
-/// Apple Watch Smart Stack: speed and battery, big enough to read mid-ride.
 private struct WatchRide: View {
     let state: RideAttributes.ContentState
 
     var body: some View {
-        HStack(spacing: 8) {
-            LeadingBadge(state: state)
-                .frame(width: 54, height: 54)
-            VStack(alignment: .leading, spacing: 4) {
-                SideBattery(percent: state.batteryPercent,
-                            tint: state.state == .charging ? .green : batteryColor(state.batteryPercent),
-                            showsPercent: true)
-                    .frame(height: 24)
-                if !state.range.isEmpty, state.state != .charging {
-                    Text("\(state.range) left")
-                        .font(.caption2.weight(.semibold).monospacedDigit())
-                        .lineLimit(1)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline) {
+                if state.state == .charging {
+                    Image(systemName: "bolt.fill").foregroundStyle(.green)
+                } else {
+                    Text("\(state.speed)").font(.system(.title, design: .rounded).weight(.semibold).monospacedDigit())
+                    Text(state.unit).font(.caption2).foregroundStyle(.secondary)
                 }
+                Spacer()
+                Text("\(state.batteryPercent)%").font(.headline.monospacedDigit())
             }
+            BatteryBar(percent: state.batteryPercent, tint: state.state == .charging ? .green : batteryColor(state.batteryPercent))
         }
-        .padding(6)
-        .foregroundStyle(.white)
+        .padding(8)
     }
 }
 
@@ -146,98 +119,6 @@ private struct LightsButton: View {
         .buttonBorderShape(.circle)
         .tint(.yellow)
         .accessibilityLabel("Lights")
-    }
-}
-
-/// Left of the battery: a speed gauge, always shown so the bar keeps its
-/// size, or a bolt while charging.
-private struct LeadingBadge: View {
-    let state: RideAttributes.ContentState
-
-    var body: some View {
-        if state.state == .charging {
-            ZStack {
-                Circle().fill(Color.green.opacity(0.15))
-                Image(systemName: "bolt.fill")
-                    .font(.system(size: 40, weight: .semibold))
-                    .foregroundStyle(.green)
-            }
-        } else {
-            // Full scale is the current mode's speed limit; red near pushback.
-            let fraction = Double(state.speed) / Double(max(state.speedMax, 1))
-            ArcGauge(fraction: fraction, tint: fraction > 0.85 ? .red : .orange, lineWidth: 8) {
-                VStack(spacing: -4) {
-                    Text("\(state.speed)")
-                        .font(.system(size: 36, weight: .semibold, design: .rounded).monospacedDigit())
-                        .contentTransition(.numericText())
-                    Text(state.unit)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .overlay(alignment: .bottom) {
-                Text("\(state.speedMax)")
-                    .font(.system(size: 9, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .offset(x: 30, y: -2)
-            }
-        }
-    }
-}
-
-/// Lock screen: speed gauge on the left; name, mode, battery and range
-/// stacked against it on the right.
-private struct LockScreenRide: View {
-    let context: ActivityViewContext<RideAttributes>
-
-    var body: some View {
-        let state = context.state
-        let charging = state.state == .charging
-        HStack(spacing: 16) {
-            LeadingBadge(state: state)
-                .frame(width: 96, height: 96)
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text(context.attributes.boardName)
-                        .font(.headline)
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    if !state.rideMode.isEmpty {
-                        Text(state.rideMode)
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(.white.opacity(0.12), in: .capsule)
-                    }
-                    if !charging { LightsButton(on: state.lightsOn) }
-                }
-                SideBattery(percent: state.batteryPercent,
-                            tint: charging ? .green : batteryColor(state.batteryPercent),
-                            showsPercent: true)
-                    .frame(height: 40)
-                HStack {
-                    Label(mainLine(state), systemImage: charging ? "clock.fill" : "point.topleft.down.to.point.bottomright.curvepath")
-                        .font(.subheadline.weight(.semibold).monospacedDigit())
-                        .contentTransition(.numericText())
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    if !state.rideDistance.isEmpty {
-                        Text("\(state.rideDistance) · \(state.rideMinutes)m")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-            }
-        }
-        .foregroundStyle(.white)
-    }
-
-    private func mainLine(_ state: RideAttributes.ContentState) -> String {
-        if state.state == .charging {
-            return state.chargePhase?.summary(at: .now) ?? (state.chargeWatts > 0 ? "\(state.chargeWatts) W" : "Charging")
-        }
-        return state.range.isEmpty ? "" : "\(state.range) left"
     }
 }
 
@@ -270,32 +151,6 @@ private struct SpeedReadout: View {
                 .font(.headline)
                 .foregroundStyle(.secondary)
         }
-    }
-}
-
-private struct StateBadge: View {
-    let state: RideState
-
-    var body: some View {
-        Label(state.label, systemImage: state.symbol)
-            .font(.caption.weight(.semibold))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(stateColor(state).opacity(0.25), in: .capsule)
-            .foregroundStyle(stateColor(state))
-    }
-}
-
-private struct BatteryPill: View {
-    let percent: Int
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: percent < 20 ? "battery.25" : percent < 60 ? "battery.50" : "battery.100")
-            Text("\(percent)%").monospacedDigit()
-        }
-        .font(.callout.weight(.semibold))
-        .foregroundStyle(batteryColor(percent))
     }
 }
 

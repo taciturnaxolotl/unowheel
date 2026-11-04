@@ -33,11 +33,21 @@ struct RootView: View {
             Group {
                 // Once a board is known, its screen is home; the list only
                 // shows on first run.
+                #if DEBUG
+                if CommandLine.arguments.contains("-widget-gallery") {
+                    WidgetGallery()
+                } else if connection.boardName != nil {
+                    BoardView()
+                } else {
+                    ScannerView()
+                }
+                #else
                 if connection.boardName != nil {
                     BoardView()
                 } else {
                     ScannerView()
                 }
+                #endif
             }
         }
         .animation(.default, value: connection.boardName == nil)

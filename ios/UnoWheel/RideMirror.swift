@@ -11,6 +11,12 @@ final class RideMirror {
     private var lastSnapshot: BoardSnapshot?
     private var lastState: RideAttributes.ContentState?
     private var lastWidgetReload = Date.distantPast
+    private var lastActivityUpdate = Date.distantPast
+    /// Updates go out one at a time, so a late one can't overwrite a newer state.
+    private var activityQueue: Task<Void, Never>?
+    /// iOS throttles an activity that updates every second, which delays the
+    /// changes that matter; speed and power only go out this often.
+    static let minorUpdateInterval: TimeInterval = 3
     private var topSpeed = 0
     /// Alerts already shown during this activity, so each fires once.
     private var alertsFired: Set<String> = []
@@ -157,13 +163,18 @@ final class RideMirror {
             rideMinutes: ride.map { Int($0.movingTime / 60) } ?? 0
         )
         guard state != lastState else { return }
+        let major = lastState.map { state.isMajorChange(from: $0) } ?? true
+        guard major || Date.now.timeIntervalSince(lastActivityUpdate) >= Self.minorUpdateInterval else { return }
         lastState = state
+        lastActivityUpdate = .now
         let content = ActivityContent(state: state, staleDate: .now.addingTimeInterval(60))
 
         if let activity, activity.activityState == .active {
             let id = activity.id
             let alert = alert(for: t, speed: speed, max: state.speedMax, phase: phase)
-            Task {
+            let previous = activityQueue
+            activityQueue = Task {
+                await previous?.value
                 if let alert {
                     await Self.find(id)?.update(content, alertConfiguration: alert)
                 } else {
@@ -229,5 +240,14 @@ final class RideMirror {
 
     private nonisolated static func find(_ id: String) -> Activity<RideAttributes>? {
         Activity<RideAttributes>.activities.first { $0.id == id }
+    }
+}
+
+private extension RideAttributes.ContentState {
+    /// Changes worth showing straight away: riding to charging, a new battery
+    /// percent, the charge estimate moving on, or the lights.
+    func isMajorChange(from old: Self) -> Bool {
+        state != old.state || batteryPercent != old.batteryPercent || chargePhase != old.chargePhase
+            || lightsOn != old.lightsOn || rideMode != old.rideMode || range != old.range
     }
 }

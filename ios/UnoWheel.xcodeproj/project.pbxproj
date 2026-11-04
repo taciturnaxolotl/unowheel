@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0D805C2D310BE95A9D23C5D2 /* WidgetFaces.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5830A8B9A66A82C1CCD0060 /* WidgetFaces.swift */; };
 		0FB10EAA342698143C911A8F /* RideMirror.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C9B5E4FF9BBCE1ABABAB685 /* RideMirror.swift */; };
 		1DBF9680D7DB454EBDB042E1 /* UnlockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3D6FFB153009A78C10A5037 /* UnlockView.swift */; };
 		2F6541157E3E6A1E3E60028E /* CurfewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 359B58DDDF56FA7D8A371421 /* CurfewView.swift */; };
@@ -21,11 +22,13 @@
 		6998BC6C7B24CB10E11FCE65 /* RideStatsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDC21500C08EEF63278298BF /* RideStatsView.swift */; };
 		6A85E92DDC8E265C6B3F408B /* LightsIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFF5DA7D8A532510766EE31E /* LightsIntent.swift */; };
 		6DA052936291834EFF123F23 /* UnoWheelWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 3BAEDA9FA11ED782C8FDDBA1 /* UnoWheelWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		6E296CC1C219EBFBD0C939B4 /* WidgetFaces.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5830A8B9A66A82C1CCD0060 /* WidgetFaces.swift */; };
 		7B35FBEB8E33EE81FF8DD05F /* OnewheelKit in Frameworks */ = {isa = PBXBuildFile; productRef = BF99CDA47937E74370783800 /* OnewheelKit */; };
 		8CBAE7CC81CB7602F2844780 /* SharedModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5932ED0A9794DC4CFEE7E7BD /* SharedModels.swift */; };
 		8D471F407C4F6646521EC0B0 /* OnewheelKit in Frameworks */ = {isa = PBXBuildFile; productRef = 51A6FAF3E90B623281033AB4 /* OnewheelKit */; };
 		95C5609AF2BEF8D6879FB5C5 /* WeatherLookup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 622187ECD39D6A4774F85DFC /* WeatherLookup.swift */; };
 		95D8A8F78F7D8FA510E78BA3 /* BoardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09FAB40A1A7E79280B636C47 /* BoardView.swift */; };
+		9BCD3D77E59D087032BB3DA8 /* WidgetGallery.swift in Sources */ = {isa = PBXBuildFile; fileRef = F14392E410F8637C04740DDE /* WidgetGallery.swift */; };
 		9F1D975C104D557EE8FD77D0 /* RideLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13A596EEF08C5A5A2BC58AF4 /* RideLiveActivity.swift */; };
 		A3EBFAE50EA81E032D8D2EE5 /* CurfewAlert.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25BA9B00FD759D09B3FEE520 /* CurfewAlert.swift */; };
 		ABBA1D2E6D2338A90F278298 /* UnlockStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F6EA69C07696FDF0922E8C7 /* UnlockStore.swift */; };
@@ -91,7 +94,9 @@
 		BFF5DA7D8A532510766EE31E /* LightsIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LightsIntent.swift; sourceTree = "<group>"; };
 		CDC21500C08EEF63278298BF /* RideStatsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideStatsView.swift; sourceTree = "<group>"; };
 		D3776326C41B56A1FCAFE19A /* Units.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Units.swift; sourceTree = "<group>"; };
+		E5830A8B9A66A82C1CCD0060 /* WidgetFaces.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetFaces.swift; sourceTree = "<group>"; };
 		EA6911E3150AAE3F32A51B38 /* BoardConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardConnection.swift; sourceTree = "<group>"; };
+		F14392E410F8637C04740DDE /* WidgetGallery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetGallery.swift; sourceTree = "<group>"; };
 		F3D6FFB153009A78C10A5037 /* UnlockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnlockView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -130,6 +135,7 @@
 				BFF5DA7D8A532510766EE31E /* LightsIntent.swift */,
 				5932ED0A9794DC4CFEE7E7BD /* SharedModels.swift */,
 				D3776326C41B56A1FCAFE19A /* Units.swift */,
+				E5830A8B9A66A82C1CCD0060 /* WidgetFaces.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -164,6 +170,7 @@
 				97828C944F6A976A2DF82772 /* UnoWheelApp.swift */,
 				0CC6DDB2F37AF8150C8E2281 /* Waiters.swift */,
 				622187ECD39D6A4774F85DFC /* WeatherLookup.swift */,
+				F14392E410F8637C04740DDE /* WidgetGallery.swift */,
 			);
 			path = UnoWheel;
 			sourceTree = "<group>";
@@ -297,6 +304,7 @@
 				8CBAE7CC81CB7602F2844780 /* SharedModels.swift in Sources */,
 				388CB5BDE7013B409244EA43 /* Units.swift in Sources */,
 				5C4770095491B238CDD0D39F /* UnoWheelWidgets.swift in Sources */,
+				0D805C2D310BE95A9D23C5D2 /* WidgetFaces.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -325,6 +333,8 @@
 				F7E371F4E82070BCAB0AE6EC /* UnoWheelApp.swift in Sources */,
 				E27A174A241ACCB0E3E14100 /* Waiters.swift in Sources */,
 				95C5609AF2BEF8D6879FB5C5 /* WeatherLookup.swift in Sources */,
+				6E296CC1C219EBFBD0C939B4 /* WidgetFaces.swift in Sources */,
+				9BCD3D77E59D087032BB3DA8 /* WidgetGallery.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

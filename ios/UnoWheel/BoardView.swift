@@ -17,16 +17,23 @@ struct BoardView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 20) {
-                status
+                if !connection.hasData {
+                    ContentUnavailableView("Turn on your board", systemImage: "dot.radiowaves.left.and.right",
+                                           description: Text("UnoWheel connects on its own when it's nearby."))
+                        .symbolEffect(.variableColor.iterative, options: .repeating)
+                        .padding(.top, 60)
+                }
                 if connection.hasData {
                     if connection.isLive, let error = t.status?.error { errorBanner(error) }
                     if connection.isLive, let faults = t.status?.faults, !faults.isEmpty { faultBanner(faults) }
                     if let curfew = connection.curfew.status { curfewBanner(curfew) }
                     if connection.isLive, t.isCharging { chargingCard } else { speedAndBattery }
-                    controls
-                        .disabled(!connection.isLive)
-                        .opacity(connection.isLive ? 1 : 0.5)
-                    statsGrid
+                    if connection.isLive {
+                        controls
+                        statsGrid
+                    } else {
+                        restingGrid
+                    }
                     if t.reportsCellVoltages { cells }
                     if !t.battery.isEmpty { batteryCard }
                 }
@@ -122,65 +129,37 @@ struct BoardView: View {
             Divider()
             Button("Add board", systemImage: "plus") { addingBoard = true }
         } label: {
-            HStack(spacing: 4) {
-                Text(connection.displayName ?? "Board").font(.headline)
-                Image(systemName: "chevron.down")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.secondary)
-            }
-            .foregroundStyle(.primary)
-        }
-    }
-
-    @ViewBuilder private var status: some View {
-        switch connection.phase {
-        case .waiting, .idle, .scanning, .failed:
-            offlineRow(icon: "dot.radiowaves.left.and.right", text: "Offline", animate: true)
-        case .bluetoothOff:
-            offlineRow(icon: "antenna.radiowaves.left.and.right.slash", text: "Bluetooth is off")
-        case .connecting(let name):
-            ProgressRow(text: "Connecting to \(name)")
-        case .handshaking:
-            ProgressRow(text: "Unlocking")
-        case .fetchingCode:
-            ProgressRow(text: "Asking Future Motion for the unlock code")
-        case .needsResponse:
-            Label("Locked", systemImage: "lock.fill")
-                .foregroundStyle(.secondary)
-        default:
-            HStack {
-                Text(t.model.displayName).font(.headline)
-                Spacer()
-                if let fw = t.firmwareRevision, let hw = t.hardwareRevision {
-                    Text(verbatim: "fw \(fw) · hw \(hw)")
-                        .font(.caption.monospacedDigit())
+            VStack(spacing: 0) {
+                HStack(spacing: 4) {
+                    Text(connection.displayName ?? "Board").font(.headline)
+                    Image(systemName: "chevron.down")
+                        .font(.caption.weight(.bold))
                         .foregroundStyle(.secondary)
                 }
+                .foregroundStyle(.primary)
+                TimelineView(.everyMinute) { _ in
+                    Text(connectionSubtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .contentTransition(.opacity)
+                }
             }
         }
     }
 
-    private func offlineRow(icon: String, text: String, animate: Bool = false) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.title3)
-                .foregroundStyle(.secondary)
-                .symbolEffect(.variableColor.iterative, options: .repeating, isActive: animate)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(text).font(.subheadline.weight(.semibold)).lineLimit(2)
-                if let seen = connection.lastSeenAt {
-                    TimelineView(.everyMinute) { context in
-                        Text("Last seen \(seen.formatted(.relative(presentation: .named, unitsStyle: .abbreviated)))")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .id(context.date)
-                    }
-                }
-            }
-            Spacer(minLength: 0)
+    /// Under the board's name, the way Messages shows whether someone is active.
+    private var connectionSubtitle: String {
+        switch connection.phase {
+        case .unlocked: "\(t.model.displayName) · Connected"
+        case .bluetoothOff: "Bluetooth is off"
+        case .connecting: "Connecting…"
+        case .handshaking: "Unlocking…"
+        case .fetchingCode: "Getting the unlock code…"
+        case .needsResponse: "Locked"
+        default:
+            connection.lastSeenAt.map { "Last seen \($0.formatted(.relative(presentation: .named, unitsStyle: .abbreviated)))" }
+                ?? "Not connected"
         }
-        .padding(14)
-        .background(.fill.quaternary, in: .rect(cornerRadius: 18))
     }
 
     private var speedAndBattery: some View {
@@ -221,11 +200,6 @@ struct BoardView: View {
                             .foregroundStyle(.tint)
                     }
                     Spacer()
-                    if let rides = connection.insights?.usualRidesLeft(rangeKm: km), rides > 0 {
-                        Text(rides == 1 ? "1 usual ride" : "\(rides) usual rides")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
                 }
             }
         }
@@ -365,6 +339,9 @@ struct BoardView: View {
                 }
             }
             if let boot = b.bootloaderVersion { LabeledContent("Bootloader", value: "\(boot)") }
+            if let fw = t.firmwareRevision, let hw = t.hardwareRevision {
+                LabeledContent("Firmware", value: "\(fw) · hardware \(hw)")
+            }
         }
         .font(.subheadline)
         .padding(20)
@@ -426,30 +403,54 @@ struct BoardView: View {
         .background(.fill.tertiary, in: .rect(cornerRadius: 24))
     }
 
-    private var statsGrid: some View {
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-            if let volts = connection.packVolts {
-                Stat("Voltage", String(format: "%.1f V", volts), icon: "bolt")
+    /// Parked: what still holds while the board is off, instead of frozen live readings.
+    private var restingGrid: some View {
+        let rides = connection.rides.rides(for: connection.boardName)
+        return LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+            if let last = rides.first {
+                Stat("Last ride", units.distance(last.distanceKm), icon: "flag.checkered")
+                Stat("Length", Units.duration(last.movingTime), icon: "timer")
+                Stat("Battery used", last.batteryUsed.map { "\($0)%" }, icon: "battery.50")
+                Stat("Top speed", units.speed(last.topSpeedKPH), icon: "gauge.with.needle")
+                if last.hasPower {
+                    Stat("Energy", String(format: "%.0f Wh", last.energyWh), icon: "bolt")
+                    Stat("Regen", String(format: "%.1f Wh", last.regenWh), icon: "arrow.uturn.backward")
+                }
             }
-            if !connection.isLive {
-            } else if t.usesModernTelemetry, !t.isCharging {
-                Stat(t.isRegenerating ? "Regen" : "Power", t.powerWatts.map { abs($0) < 10 ? "Idle" : String(format: "%.0f W", abs($0)) },
-                     icon: t.isRegenerating ? "arrow.uturn.backward" : "bolt.horizontal")
-            } else if !t.usesModernTelemetry {
-                Stat(t.isRegenerating ? "Regen" : "Current", t.currentAmps.map { String(format: "%.1f A", abs($0)) },
-                     icon: t.isRegenerating ? "arrow.uturn.backward" : "arrow.forward")
-            }
-            Stat("Motor", t.motorTemperatureC.map(units.temperatureLabel), icon: "thermometer.medium")
-            Stat("Controller", t.controllerTemperatureC.map(units.temperatureLabel), icon: "cpu")
-            Stat("Battery temp", t.batteryTemperatureC.map(units.temperatureLabel), icon: "battery.100")
-            Stat("Trip", t.tripKilometres.map(units.distance), icon: "point.topleft.down.to.point.bottomright.curvepath")
-            Stat("Trip used", t.tripAmpHours.map { String(format: "%.2f Ah", $0) }, icon: "minus.circle")
-            Stat("Trip regen", t.tripRegenAmpHours.map { String(format: "%.2f Ah", $0) }, icon: "plus.circle")
             Stat("Lifetime", t.lifetimeMiles.map(units.lifetime), icon: "road.lanes")
-            if connection.isLive {
-                Stat("Pitch", t.pitch.map { String(format: "%.1f°", $0) }, icon: "angle")
+            Stat("Average efficiency", averageEfficiency.map(units.efficiency), icon: "leaf")
+        }
+    }
+
+    /// The learned rate, or the average over recorded rides until there is one.
+    private var averageEfficiency: Double? {
+        connection.range.whPerKm ?? RideTotals(rides: connection.rides.rides(for: connection.boardName)).packWhPerKm
+    }
+
+    private var statsGrid: some View {
+        let columns = [GridItem(.flexible()), GridItem(.flexible())]
+        return VStack(spacing: 12) {
+            LazyVGrid(columns: columns, spacing: 12) {
+                // Every slot always shows, a dash until its reading arrives, so the grid has no holes.
+                Stat("Voltage", connection.packVolts.map { String(format: "%.1f V", $0) }, icon: "bolt")
+                if t.isCharging {
+                    Stat("Charging", t.chargingWatts.map { String(format: "%.0f W", $0) }, icon: "powerplug")
+                } else if t.usesModernTelemetry {
+                    Stat(t.isRegenerating ? "Regen" : "Power", t.powerWatts.map { abs($0) < 10 ? "Idle" : String(format: "%.0f W", abs($0)) },
+                         icon: t.isRegenerating ? "arrow.uturn.backward" : "bolt.horizontal")
+                } else {
+                    Stat(t.isRegenerating ? "Regen" : "Current", t.currentAmps.map { String(format: "%.1f A", abs($0)) },
+                         icon: t.isRegenerating ? "arrow.uturn.backward" : "arrow.forward")
+                }
+                TiltCard(noseUp: t.pitch.map { -$0 }, lightsOn: t.lightsOn ?? false)
+                Stat("Trip", t.tripKilometres.map(units.distance), icon: "point.topleft.down.to.point.bottomright.curvepath")
             }
-            Stat("Efficiency", connection.range.whPerKm.map(units.efficiency), icon: "leaf")
+            TemperatureCard(readings: [("Motor", t.motorTemperatureC), ("Controller", t.controllerTemperatureC),
+                                       ("Battery", t.batteryTemperatureC)], units: units)
+            LazyVGrid(columns: columns, spacing: 12) {
+                Stat("Trip used", t.tripAmpHours.map { String(format: "%.2f Ah", $0) }, icon: "minus.circle")
+                Stat("Trip regen", t.tripRegenAmpHours.map { String(format: "%.2f Ah", $0) }, icon: "plus.circle")
+            }
         }
     }
 
@@ -567,6 +568,131 @@ private struct BatteryRing: View {
     }
 }
 
+/// Motor, controller and pack side by side in one card.
+private struct TemperatureCard: View {
+    let readings: [(name: String, celsius: Int?)]
+    let units: Units
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Temperature").font(.caption).foregroundStyle(.secondary)
+            // Outer columns sit just inside the edges, the middle centred between.
+            HStack(alignment: .firstTextBaseline) {
+                ForEach(Array(readings.enumerated()), id: \.offset) { index, reading in
+                    if index > 0 { Spacer(minLength: 8) }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(reading.celsius.map(units.temperatureLabel) ?? "–")
+                            .font(.title3.monospacedDigit().weight(.medium))
+                            .contentTransition(.numericText())
+                        Text(reading.name).font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(.horizontal, 14)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(.fill.quaternary, in: .rect(cornerRadius: 14))
+    }
+}
+
+/// The board in profile, tipped to its real pitch; the nose is on the right.
+private struct TiltCard: View {
+    let reading: Double?
+    let lightsOn: Bool
+    private var noseUp: Double { reading ?? 0 }
+
+    /// Past this the drawing stops tipping; carried or dropped boards read wildly.
+    static let maxTilt = 45.0
+
+    init(noseUp: Double?, lightsOn: Bool) {
+        reading = noseUp
+        self.lightsOn = lightsOn
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Nose").font(.caption).foregroundStyle(.secondary)
+                Text(reading.map { String(format: "%.1f°", $0) } ?? "–")
+                    .font(.title3.monospacedDigit().weight(.medium))
+                    .contentTransition(.numericText())
+            }
+            .fixedSize()
+            Spacer(minLength: 0)
+            OnewheelProfile(lightsOn: lightsOn)
+                .frame(width: 60, height: 28)
+                .rotationEffect(.degrees(-min(max(noseUp, -Self.maxTilt), Self.maxTilt)))
+                .animation(.spring(duration: 0.4), value: noseUp)
+                // Room for the headlight when it's on; a little nearer the edge when it's off.
+                .padding(.trailing, lightsOn ? 20 : 10)
+        }
+        .animation(.easeOut(duration: 0.35), value: lightsOn)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(.fill.quaternary, in: .rect(cornerRadius: 14))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(String(format: "Nose %.1f degrees %@", abs(noseUp), noseUp >= 0 ? "up" : "down"))
+    }
+}
+
+/// A Onewheel side-on: a long deck with the tyre bulging through the middle.
+/// With the lights on, a white glow spills down from the nose and a small
+/// red one from the tail.
+private struct OnewheelProfile: View {
+    let lightsOn: Bool
+
+    /// How far below level the lights point, in degrees.
+    static let headlightTilt = 10.0
+    static let tailTilt = 10.0
+
+    var body: some View {
+        GeometryReader { proxy in
+            let w = proxy.size.width, h = proxy.size.height
+            let wheel = h * 0.9
+            ZStack {
+                // The headlight sits a little back in the front footpad, not at the very tip.
+                glow(.white.opacity(0.85), length: h * 1.1, spread: h * 1.1, tilt: Self.headlightTilt, blur: 1.5, from: w - h * 0.15)
+                    .shadow(color: .black.opacity(0.3), radius: 2)
+                glow(.red.opacity(0.75), length: h * 0.35, spread: h * 0.25, tilt: 180 - Self.tailTilt, blur: 1, from: 0)
+                Circle().fill(.secondary).frame(width: wheel, height: wheel).position(x: w / 2, y: h / 2)
+                Circle().fill(.background).frame(width: wheel * 0.42, height: wheel * 0.42).position(x: w / 2, y: h / 2)
+                Capsule().fill(.primary).frame(width: w, height: h * 0.16).position(x: w / 2, y: h / 2)
+            }
+            .frame(width: w, height: h)
+            .animation(.easeOut(duration: 0.35), value: lightsOn)
+        }
+    }
+
+    /// A cone from the deck's end, swung down by `tilt` degrees, fading as it goes.
+    /// Starts at `x` on the deck's centre line.
+    private func glow(_ color: Color, length: CGFloat, spread: CGFloat, tilt: Double, blur: CGFloat, from x: CGFloat) -> some View {
+        GeometryReader { proxy in
+            Beam()
+                .fill(LinearGradient(colors: [color, color.opacity(0)], startPoint: .leading, endPoint: .trailing))
+                .frame(width: length, height: spread)
+                .blur(radius: blur)
+                .scaleEffect(x: lightsOn ? 1 : 0.1, anchor: .leading)
+                .rotationEffect(.degrees(tilt), anchor: .leading)
+                .position(x: x + length / 2, y: proxy.size.height / 2)
+                .opacity(lightsOn ? 1 : 0)
+        }
+    }
+
+    /// A cone that widens away from where it starts.
+    struct Beam: Shape {
+        func path(in rect: CGRect) -> Path {
+            Path { path in
+                path.move(to: CGPoint(x: rect.minX, y: rect.midY - rect.height * 0.1))
+                path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+                path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+                path.addLine(to: CGPoint(x: rect.minX, y: rect.midY + rect.height * 0.1))
+                path.closeSubpath()
+            }
+        }
+    }
+}
+
 private struct Stat: View {
     let title: String
     let value: String?
@@ -590,18 +716,6 @@ private struct Stat: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
         .background(.fill.quaternary, in: .rect(cornerRadius: 14))
-    }
-}
-
-private struct ProgressRow: View {
-    let text: String
-
-    var body: some View {
-        HStack(spacing: 12) {
-            ProgressView()
-            Text(text).foregroundStyle(.secondary)
-            Spacer()
-        }
     }
 }
 
