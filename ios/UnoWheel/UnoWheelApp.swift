@@ -11,7 +11,7 @@ struct UnoWheelApp: App {
                 .environment(connection)
                 #if DEBUG
                 .task {
-                    if CommandLine.arguments.contains("-demo") { connection.loadDemo() }
+                    if Launch.demo { connection.loadDemo() }
                 }
                 #endif
                 .onChange(of: scenePhase) { _, phase in
@@ -52,4 +52,13 @@ struct RootView: View {
         }
         .animation(.default, value: connection.boardName == nil)
     }
+}
+
+/// Launch switches for screenshots. Always off in release builds.
+enum Launch {
+    #if DEBUG
+    static let demo = CommandLine.arguments.contains("-demo")
+    #else
+    static let demo = false
+    #endif
 }

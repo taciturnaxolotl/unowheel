@@ -41,6 +41,7 @@
 		E27A174A241ACCB0E3E14100 /* Waiters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CC6DDB2F37AF8150C8E2281 /* Waiters.swift */; };
 		E9BA92E7A3D54F1137B366E0 /* Rides.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35665AD7D2A6745907345188 /* Rides.swift */; };
 		F7E371F4E82070BCAB0AE6EC /* UnoWheelApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97828C944F6A976A2DF82772 /* UnoWheelApp.swift */; };
+		FA11ADEAE9A3B089F9EA8BC3 /* RideDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D72745467EE52217FAFB0EA /* RideDetailView.swift */; };
 		FAE85A99F45628B2BB2D16B6 /* CurfewWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86251D880FDD40D4FCC26DBC /* CurfewWatch.swift */; };
 /* End PBXBuildFile section */
 
@@ -89,6 +90,7 @@
 		5C9B5E4FF9BBCE1ABABAB685 /* RideMirror.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideMirror.swift; sourceTree = "<group>"; };
 		61504825A1F3396112873106 /* UnoWheel.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = UnoWheel.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		622187ECD39D6A4774F85DFC /* WeatherLookup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeatherLookup.swift; sourceTree = "<group>"; };
+		6D72745467EE52217FAFB0EA /* RideDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideDetailView.swift; sourceTree = "<group>"; };
 		86251D880FDD40D4FCC26DBC /* CurfewWatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurfewWatch.swift; sourceTree = "<group>"; };
 		97828C944F6A976A2DF82772 /* UnoWheelApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnoWheelApp.swift; sourceTree = "<group>"; };
 		A1C9A433C252BB5503D037ED /* BatteryWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryWidget.swift; sourceTree = "<group>"; };
@@ -163,6 +165,7 @@
 				86251D880FDD40D4FCC26DBC /* CurfewWatch.swift */,
 				075E8D8877C52D4050929CD1 /* HeatmapOverlay.swift */,
 				26A3D85D1BFF6BCA08B6DB8A /* HeatRaster.swift */,
+				6D72745467EE52217FAFB0EA /* RideDetailView.swift */,
 				5C9B5E4FF9BBCE1ABABAB685 /* RideMirror.swift */,
 				35665AD7D2A6745907345188 /* Rides.swift */,
 				CDC21500C08EEF63278298BF /* RideStatsView.swift */,
@@ -325,6 +328,7 @@
 				4BF6177B219B2F811DB20AB0 /* HeatRaster.swift in Sources */,
 				4723C5D87E93651C60964AC9 /* HeatmapOverlay.swift in Sources */,
 				D6FDBA1B7CFD90CD63788064 /* LightsIntent.swift in Sources */,
+				FA11ADEAE9A3B089F9EA8BC3 /* RideDetailView.swift in Sources */,
 				0FB10EAA342698143C911A8F /* RideMirror.swift in Sources */,
 				6998BC6C7B24CB10E11FCE65 /* RideStatsView.swift in Sources */,
 				E9BA92E7A3D54F1137B366E0 /* Rides.swift in Sources */,

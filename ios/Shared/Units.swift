@@ -61,4 +61,7 @@ extension Units {
         let minutes = max(0, Int((seconds / 60).rounded(rounding)))
         return minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h \(minutes % 60)m"
     }
+
+    /// "1 ride" or "3 rides".
+    static func rides(_ count: Int) -> String { count == 1 ? "1 ride" : "\(count) rides" }
 }

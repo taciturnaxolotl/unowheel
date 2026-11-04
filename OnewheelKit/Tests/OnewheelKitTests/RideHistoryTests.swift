@@ -102,6 +102,31 @@ import Testing
         #expect(abs(days[4].km - 0.2) < 0.01)
     }
 
+    @Test func clockBucketsByWeekdayAndBlock() {
+        // Tuesday Nov 3 at 21:30 and 23:00 share the 21:00 block; Monday 9:00 is its own.
+        let rides = [Self.ride(at: Self.date(11, 3, 21, 30), kph: 12), Self.ride(at: Self.date(11, 3, 23), kph: 12),
+                     Self.ride(at: Self.date(11, 2, 9), kph: 12)]
+        let clock = RideClock(rides: rides, calendar: Self.eastern)
+        #expect(clock.cells.count == 56)
+        #expect(clock.busiest?.weekday == 3)
+        #expect(clock.busiest?.hour == 21)
+        #expect(clock.busiest?.rides == 2)
+        #expect(clock.cells.first { $0.weekday == 2 && $0.hour == 9 }?.rides == 1)
+        #expect(clock.busiestOn(hour: 10)?.weekday == 2)
+        #expect(clock.busiestOn(hour: 14) == nil)
+    }
+
+    @Test func emptyClockHasNoBusiest() {
+        #expect(RideClock(rides: []).busiest == nil)
+    }
+
+    @Test func periodsCarryEfficiency() {
+        let rides = [Self.ride(at: Self.date(11, 2, 12), kph: 10, watts: 300, seconds: 600)]
+        let days = RidePeriod.periods(rides, by: .day, count: 2, through: Self.date(11, 3, 12), calendar: Self.eastern)
+        #expect(days[1].whPerKm == nil)
+        #expect(abs((days[0].whPerKm ?? 0) - 30) < 0.5)
+    }
+
     @Test func totalsWeightEfficiencyByDistance() {
         let short = Self.ride(at: Self.date(11, 1, 12), kph: 10, watts: 300, seconds: 120)
         let long = Self.ride(at: Self.date(11, 2, 12), kph: 20, watts: 300, seconds: 1200)

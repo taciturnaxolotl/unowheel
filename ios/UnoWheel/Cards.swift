@@ -1,5 +1,26 @@
 import SwiftUI
 
+extension View {
+    /// The big rounded tile every chart and summary sits in.
+    func card(padding: CGFloat = 16) -> some View {
+        self.padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.fill.tertiary, in: .rect(cornerRadius: Card.radius))
+            .contentShape(.rect(cornerRadius: Card.radius))
+    }
+}
+
+enum Card {
+    static let radius: CGFloat = 24
+}
+
+/// The small grey arrow at the end of anything that opens another screen.
+struct Chevron: View {
+    var body: some View {
+        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+    }
+}
+
 /// The small grey tile: a caption over one reading, a dash until it arrives.
 struct Stat: View {
     let title: String

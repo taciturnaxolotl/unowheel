@@ -13,42 +13,55 @@ struct RideStatsView: View {
         let units = Units(metric: useMetric)
         let stats = RideStats(rides: rides, speedBandKPH: units.speedBandKPH, temperatureBandC: units.temperatureBandC)
         let totals = stats.totals
-        List {
-            Section { DistanceCard(rides: rides) }
-            Section { SpeedCard(bands: stats.speed, totals: totals, units: units) }
-            if !stats.speed.rated.isEmpty {
-                Section { EfficiencyBySpeedCard(bands: stats.speed, units: units) }
+        ScrollView {
+            VStack(spacing: 12) {
+                DistanceCard(rides: rides).card()
+                if !stats.ratedWeeks.isEmpty {
+                    EfficiencyTrendCard(weeks: stats.weeks, units: units).card()
+                }
+                SpeedCard(bands: stats.speed, totals: totals, units: units).card()
+                if !stats.speed.rated.isEmpty {
+                    EfficiencyBySpeedCard(bands: stats.speed, units: units).card()
+                }
+                if stats.temperature.rated.count >= 2 {
+                    TemperatureCard(bands: stats.temperature, model: connection.rides.insights(for: connection.boardName)?.efficiency, units: units).card()
+                }
+                RideClockCard(clock: stats.clock).card()
+                StatGrid(stats: [
+                    ("Rides", "\(totals.rides)"),
+                    ("Distance", units.distance(totals.km)),
+                    ("Moving time", Units.duration(totals.movingTime)),
+                    ("Average speed", units.speed(totals.averageKPH)),
+                    ("Energy", totals.energyWh > 0 ? String(format: "%.0f Wh", totals.energyWh) : nil),
+                    ("Climbed", totals.climbM > 0 ? units.height(totals.climbM) : nil),
+                ].filter { $0.1 != nil })
+                RecordsCard(totals: totals, units: units)
             }
-            if stats.temperature.rated.count >= 2 {
-                Section {
-                    TemperatureCard(bands: stats.temperature, model: connection.rides.insights(for: connection.boardName)?.efficiency, units: units)
-                }
-            }
-            Section("All time") {
-                LabeledContent("Rides", value: "\(rides.count)")
-                LabeledContent("Distance", value: units.distance(totals.km))
-                LabeledContent("Moving time", value: Units.duration(totals.movingTime))
-                LabeledContent("Average speed", value: units.speed(totals.averageKPH))
-                if let rate = totals.packWhPerKm {
-                    LabeledContent("Efficiency", value: units.efficiency(rate))
-                }
-                if totals.energyWh > 0 {
-                    LabeledContent("Energy", value: String(format: "%.0f Wh", totals.energyWh))
-                }
-                if totals.climbM > 0 {
-                    LabeledContent("Climbed", value: units.height(totals.climbM))
-                }
-            }
-            .monospacedDigit()
-            Section("Records") {
-                if let ride = totals.longest { RecordRow(label: "Longest", ride: ride, value: units.distance(ride.distanceKm)) }
-                if let ride = totals.fastest { RecordRow(label: "Fastest", ride: ride, value: units.speed(ride.topSpeedKPH)) }
-                if let ride = totals.mostClimbing, let gain = ride.elevationGainM {
-                    RecordRow(label: "Most climbing", ride: ride, value: units.height(gain))
-                }
-            }
+            .padding()
         }
         .navigationTitle("Stats")
+    }
+}
+
+/// The longest, fastest and hilliest rides, each opening its ride.
+private struct RecordsCard: View {
+    let totals: RideTotals
+    let units: Units
+
+    var body: some View {
+        let rows: [(String, Ride, String)] = [
+            totals.longest.map { ("Longest", $0, units.distance($0.distanceKm)) },
+            totals.fastest.map { ("Fastest", $0, units.speed($0.topSpeedKPH)) },
+            totals.mostClimbing.flatMap { ride in ride.elevationGainM.map { ("Most climbing", ride, units.height($0)) } },
+        ].compactMap { $0 }
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Records").font(.caption).foregroundStyle(.secondary).padding(.bottom, 4)
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                if index > 0 { Divider() }
+                RecordRow(label: row.0, ride: row.1, value: row.2)
+            }
+        }
+        .card()
     }
 }
 
@@ -121,7 +134,6 @@ private struct DistanceCard: View {
                           units: Units(metric: useMetric))
                 .id(span)
         }
-        .padding(.vertical, 6)
     }
 }
 
@@ -136,7 +148,7 @@ private struct DistanceChart: View {
         let selected = scrubbed.flatMap { date in periods.last { $0.start <= date } }
         VStack(alignment: .leading, spacing: 12) {
             if let selected {
-                ChartHeader(label: selected.rides == 1 ? "1 ride" : "\(selected.rides) rides",
+                ChartHeader(label: Units.rides(selected.rides),
                             value: String(format: "%.1f", units.scale(selected.km)), unit: units.distanceUnit,
                             detail: label(for: selected.start))
             } else {
@@ -225,7 +237,6 @@ private struct SpeedCard: View {
             .chartXAxisLabel(units.speedUnit, alignment: .trailing)
             .frame(height: 180)
         }
-        .padding(.vertical, 6)
         .sensoryFeedback(.selection, trigger: selected?.id)
     }
 }
@@ -292,7 +303,6 @@ private struct EfficiencyBySpeedCard: View {
             .chartXAxisLabel(units.speedUnit, alignment: .trailing)
             .frame(height: 180)
         }
-        .padding(.vertical, 6)
         .sensoryFeedback(.selection, trigger: selected?.id)
     }
 }
@@ -317,7 +327,7 @@ private struct TemperatureCard: View {
             if let selected, let rate = selected.whPerKm {
                 ChartHeader(label: String(format: "%.0f–%.0f%@", units.temperature(selected.low), units.temperature(selected.high), units.temperatureUnit),
                             value: String(format: "%.1f", units.rate(rate)), unit: units.rateUnit,
-                            detail: "\(selected.rides) \(selected.rides == 1 ? "ride" : "rides"), \(units.distance(selected.km))")
+                            detail: "\(Units.rides(selected.rides)), \(units.distance(selected.km))")
             } else if let model, model.perDegreeCold > 0 {
                 ChartHeader(label: "Cold costs", value: String(format: "+%.2f", units.rate(model.perDegreeCold) / units.degrees(1)),
                             unit: "\(units.rateUnit) per degree",
@@ -337,7 +347,6 @@ private struct TemperatureCard: View {
             .chartXAxisLabel(units.temperatureUnit, alignment: .trailing)
             .frame(height: 180)
         }
-        .padding(.vertical, 6)
         .sensoryFeedback(.selection, trigger: selected?.id)
     }
 
@@ -355,14 +364,128 @@ private struct RecordRow: View {
         NavigationLink {
             RideDetailView(ride: ride)
         } label: {
-            LabeledContent {
-                Text(value).monospacedDigit()
-            } label: {
-                Text(label)
-                Text("\(ride.title()), \(ride.startedAt.formatted(date: .abbreviated, time: .omitted))")
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(label).font(.subheadline.weight(.semibold))
+                    Text("\(ride.title()), \(ride.startedAt.formatted(date: .abbreviated, time: .omitted))")
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer()
+                Text(value).font(.headline.monospacedDigit()).foregroundStyle(.orange)
+                Chevron()
             }
+            .padding(.vertical, 10)
+            .contentShape(.rect)
         }
+        .buttonStyle(.plain)
     }
+}
+
+/// Efficiency week by week; a rising line means the cold or the pack is costing more.
+private struct EfficiencyTrendCard: View {
+    let weeks: [RidePeriod]
+    let units: Units
+    @State private var scrubbed: Date?
+
+    static let height: CGFloat = 150
+
+    var body: some View {
+        let rated = weeks.filter { $0.whPerKm != nil }
+        let selected = scrubbed.flatMap { date in rated.last { $0.start <= date } }
+        VStack(alignment: .leading, spacing: 12) {
+            if let week = selected ?? rated.last, let rate = week.whPerKm {
+                ChartHeader(label: Self.label(week), value: String(format: "%.1f", units.rate(rate)), unit: units.rateUnit,
+                            detail: selected == nil ? change : "\(Units.rides(week.rides)), \(units.distance(week.km))")
+            }
+            Chart(rated) { week in
+                let rate = units.rate(week.whPerKm ?? 0)
+                LineMark(x: .value("Week", week.start, unit: .weekOfYear), y: .value(units.rateUnit, rate))
+                    .foregroundStyle(.green)
+                    .interpolationMethod(.monotone)
+                PointMark(x: .value("Week", week.start, unit: .weekOfYear), y: .value(units.rateUnit, rate))
+                    .foregroundStyle(.green)
+                    .symbolSize(week == selected ? 80 : 30)
+            }
+            .chartXSelection(value: $scrubbed)
+            .chartYScale(domain: .automatic(includesZero: false))
+            .chartYAxisLabel(units.rateUnit)
+            .frame(height: Self.height)
+        }
+        .sensoryFeedback(.selection, trigger: selected?.start)
+    }
+
+    private static func label(_ week: RidePeriod) -> String {
+        Calendar.current.isDate(week.start, equalTo: .now, toGranularity: .weekOfYear)
+            ? "This week" : "Week of \(week.start.formatted(.dateTime.month(.abbreviated).day()))"
+    }
+
+    /// This week against last, only when both were rated; anything else would compare the wrong weeks.
+    private var change: String {
+        guard let now = weeks.last?.whPerKm, let before = weeks.dropLast().last?.whPerKm, before > 0 else {
+            return "Weekly, from your rides with power readings"
+        }
+        let percent = (now - before) / before * 100
+        return abs(percent) < 1 ? "About the same as last week"
+            : String(format: "%.0f%% %@ than last week", abs(percent), percent < 0 ? "better" : "worse")
+    }
+}
+
+/// Weekday against time of day, shaded by how long you rode then.
+private struct RideClockCard: View {
+    let clock: RideClock
+    @State private var scrubbed: Int?
+
+    static let height: CGFloat = 170
+    /// Any riding at all shows at least this strong, so a single short ride isn't invisible.
+    static let leastOpacity = 0.15
+    static let emptyOpacity = 0.05
+
+    var body: some View {
+        let most = max(clock.cells.map(\.seconds).max() ?? 1, 1)
+        let selected = scrubbed.flatMap { hour in clock.busiestOn(hour: hour) }
+        VStack(alignment: .leading, spacing: 12) {
+            if let header = selected ?? clock.busiest {
+                ChartHeader(label: selected == nil ? "Most often" : "Busiest at this time",
+                            value: Self.weekday(header.weekday), unit: Self.block(header.hour),
+                            detail: "\(Units.rides(header.rides)), \(Units.duration(header.seconds)) moving")
+            }
+            Chart(clock.cells) { cell in
+                RectangleMark(xStart: .value("Hour", cell.hour), xEnd: .value("Hour", cell.hour + RideClock.blockHours),
+                              yStart: .value("Day", Self.top(cell.weekday) - 1), yEnd: .value("Day", Self.top(cell.weekday)))
+                    .foregroundStyle(Color.orange.opacity(cell.seconds > 0
+                        ? Self.leastOpacity + (1 - Self.leastOpacity) * cell.seconds / most : Self.emptyOpacity))
+                    .cornerRadius(4)
+            }
+            .chartXSelection(value: $scrubbed)
+            .chartXScale(domain: 0...24)
+            .chartYScale(domain: 0...7)
+            .chartYAxis {
+                // Labels sit at each row's middle, so they need no centring.
+                AxisMarks(position: .leading, values: (1...7).map { Double($0) - 0.5 }) { value in
+                    AxisValueLabel {
+                        if let y = value.as(Double.self) { Text(Self.symbol(Self.weekday(top: Int(y.rounded(.up))))) }
+                    }
+                }
+            }
+            .chartXAxis {
+                AxisMarks(values: [0, 6, 12, 18, 24]) { value in
+                    AxisValueLabel { if let h = value.as(Int.self) { Text(Self.hourLabel(h)) } }
+                }
+            }
+            .frame(height: Self.height)
+        }
+        .sensoryFeedback(.selection, trigger: selected?.id)
+    }
+
+    /// The row's upper edge on a 0...7 axis, with the locale's first weekday at the top.
+    static func top(_ weekday: Int) -> Int { 7 - (weekday - Calendar.current.firstWeekday + 7) % 7 }
+    static func weekday(top: Int) -> Int { (7 - top + Calendar.current.firstWeekday - 1) % 7 + 1 }
+    static func symbol(_ weekday: Int) -> String { Calendar.current.veryShortWeekdaySymbols[weekday - 1] }
+    static func weekday(_ day: Int) -> String { Calendar.current.weekdaySymbols[day - 1] }
+    static func hourLabel(_ hour: Int) -> String {
+        (Calendar.current.date(bySettingHour: hour % 24, minute: 0, second: 0, of: .now) ?? .now).formatted(.dateTime.hour())
+    }
+    static func block(_ hour: Int) -> String { "\(hourLabel(hour))–\(hourLabel(hour + RideClock.blockHours))" }
 }
 
 private func formatMinutes(_ seconds: TimeInterval) -> String {

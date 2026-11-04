@@ -54,7 +54,8 @@ struct HeatmapMapView: UIViewRepresentable {
         map.preferredConfiguration = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .muted)
         map.pointOfInterestFilter = .excludingAll
         map.overrideUserInterfaceStyle = .dark
-        map.showsUserLocation = true
+        // Screenshots run without a location prompt in the way.
+        map.showsUserLocation = !Launch.demo
         map.showsCompass = interactive
         if interactive {
             let button = MKUserTrackingButton(mapView: map)

@@ -157,6 +157,7 @@ final class RideRecorder: NSObject {
 
     /// Ask on the board screen, not mid-ride when the prompt can't be tapped.
     func requestPermissionIfNeeded() {
+        if Launch.demo { return }
         switch manager.authorizationStatus {
         case .notDetermined: manager.requestWhenInUseAuthorization()
         case .authorizedWhenInUse: manager.requestAlwaysAuthorization()
@@ -279,6 +280,8 @@ final class RideRecorder: NSObject {
     }
 
     private func startLocation() {
+        // Screenshots run without a permission prompt in the way.
+        if Launch.demo { return }
         switch manager.authorizationStatus {
         case .notDetermined:
             // Starts once you answer, via the authorization callback.
