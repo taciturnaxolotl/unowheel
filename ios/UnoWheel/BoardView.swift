@@ -33,6 +33,7 @@ struct BoardView: View {
                     if connection.isLive, let error = t.status?.error { errorBanner(error) }
                     if connection.isLive, let faults = t.status?.faults, !faults.isEmpty { faultBanner(faults) }
                     if let curfew = connection.curfew.status { curfewBanner(curfew) }
+                    if let problem = connection.locationProblem { locationBanner(problem) }
                     if connection.isLive, t.isCharging { chargingCard } else { speedAndBattery }
                     if connection.isLive {
                         controls
@@ -273,50 +274,30 @@ struct BoardView: View {
     private static func clock(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
 
     private func errorBanner(_ error: BoardErrorCode) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.title3)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(error.title).font(.headline)
-                Text(error.advice).font(.subheadline)
-                Text("Error \(error.code)").font(.caption).opacity(0.7)
-            }
-            Spacer(minLength: 0)
-        }
-        .foregroundStyle(.orange)
-        .padding(16)
-        .background(.orange.opacity(0.15), in: .rect(cornerRadius: 20))
-        .transition(.move(edge: .top).combined(with: .opacity))
-        .sensoryFeedback(.warning, trigger: error.code)
+        Banner(icon: "exclamationmark.triangle.fill", title: error.title, lines: [error.advice, "Error \(error.code)"])
+            .transition(.move(edge: .top).combined(with: .opacity))
+            .sensoryFeedback(.warning, trigger: error.code)
     }
 
     private func curfewBanner(_ curfew: Curfew.Status) -> some View {
         let urgent = curfew.warning != nil
-        return HStack(spacing: 12) {
-            Image(systemName: urgent ? "exclamationmark.triangle.fill" : "moon.zzz")
-                .font(.title3)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(curfew.headline).font(.subheadline.weight(.semibold))
-                Text(curfew.detail).font(.caption).opacity(0.8)
+        return Banner(icon: urgent ? "exclamationmark.triangle.fill" : "moon.zzz", title: curfew.headline,
+                      lines: [curfew.detail], urgent: urgent)
+            .sensoryFeedback(.warning, trigger: urgent)
+    }
+
+    private func locationBanner(_ problem: LocationProblem) -> some View {
+        Banner(icon: "location.slash.fill", title: problem.headline, lines: [problem.detail]) {
+            Button("Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
             }
-            Spacer(minLength: 0)
+            .buttonStyle(.bordered)
+            .font(.caption.weight(.semibold))
         }
-        .foregroundStyle(urgent ? .orange : .secondary)
-        .padding(14)
-        .background(urgent ? AnyShapeStyle(.orange.opacity(0.15)) : AnyShapeStyle(.fill.quaternary), in: .rect(cornerRadius: 18))
-        .sensoryFeedback(.warning, trigger: urgent)
     }
 
     private func faultBanner(_ faults: [String]) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Label("Fault", systemImage: "exclamationmark.triangle.fill")
-                .font(.headline)
-            ForEach(faults, id: \.self) { Text($0).font(.subheadline) }
-        }
-        .foregroundStyle(.orange)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .background(.orange.opacity(0.15), in: .rect(cornerRadius: 20))
+        Banner(icon: "exclamationmark.triangle.fill", title: "Fault", lines: faults)
     }
 
     private var batteryCard: some View {

@@ -21,6 +21,36 @@ struct Chevron: View {
     }
 }
 
+/// A notice above the board readings: orange when it needs you, grey when it's just news.
+struct Banner<Accessory: View>: View {
+    let icon: String
+    let title: String
+    var lines: [String] = []
+    var urgent = true
+    @ViewBuilder var accessory: Accessory
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).font(.title3)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.subheadline.weight(.semibold))
+                ForEach(lines, id: \.self) { Text($0).font(.caption).opacity(0.8) }
+            }
+            Spacer(minLength: 0)
+            accessory
+        }
+        .foregroundStyle(urgent ? .orange : .secondary)
+        .padding(14)
+        .background(urgent ? AnyShapeStyle(.orange.opacity(0.15)) : AnyShapeStyle(.fill.quaternary), in: .rect(cornerRadius: 18))
+    }
+}
+
+extension Banner where Accessory == EmptyView {
+    init(icon: String, title: String, lines: [String] = [], urgent: Bool = true) {
+        self.init(icon: icon, title: title, lines: lines, urgent: urgent) { EmptyView() }
+    }
+}
+
 /// The small grey tile: a caption over one reading, a dash until it arrives.
 struct Stat: View {
     let title: String

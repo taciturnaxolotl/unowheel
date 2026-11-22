@@ -39,7 +39,7 @@ final class RideStore {
     /// weather they started in. Apple rate-limits geocoding, so this goes
     /// one ride at a time.
     func annotate() async {
-        for ride in rides where ride.hasRoute {
+        for ride in rides {
             let first = ride.points.first(where: \.hasLocation)
             if ride.startPlace == nil, let start = await Self.place(for: first) {
                 let end = await Self.place(for: ride.points.last(where: \.hasLocation))
@@ -48,11 +48,19 @@ final class RideStore {
                     $0.endPlace = end
                 }
             }
-            if ride.weather == nil, let coordinate = first?.coordinate,
+            // Weather is town-scale, so a ride without a fix borrows a nearby ride's.
+            if ride.weather == nil, let coordinate = first?.coordinate ?? coordinate(near: ride.startedAt),
                let weather = await WeatherLookup.weather(at: coordinate, on: ride.startedAt) {
                 update(ride.id) { $0.weather = weather }
             }
         }
+    }
+
+    /// Where the phone was on the ride with a fix closest to `date`.
+    func coordinate(near date: Date) -> CLLocationCoordinate2D? {
+        rides.filter(\.hasRoute)
+            .min { abs($0.startedAt.timeIntervalSince(date)) < abs($1.startedAt.timeIntervalSince(date)) }?
+            .points.first(where: \.hasLocation)?.coordinate
     }
 
     /// The most specific useful name: a park or landmark, then the
@@ -100,6 +108,26 @@ final class RideStore {
     }
 
     private func file(for id: UUID) -> URL { folder.appending(path: "\(id.uuidString).json") }
+}
+
+enum LocationProblem: Equatable {
+    case off, whileUsing, approximate
+
+    var headline: String {
+        switch self {
+        case .off: "Location is off"
+        case .whileUsing: "Location isn't set to Always"
+        case .approximate: "Precise Location is off"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .off: "Rides record without a map or weather."
+        case .whileUsing: "Rides that start with your phone locked record without a map."
+        case .approximate: "Ride maps will be too rough to follow your path."
+        }
+    }
 }
 
 /// Starts a ride when the board starts moving, samples GPS and board data
@@ -154,6 +182,18 @@ final class RideRecorder: NSObject {
     }
 
     var isRecording: Bool { current != nil }
+
+    /// Why rides would record without a usable map, if they would. Rides
+    /// that start with the phone locked need Always; routes need Precise.
+    var locationProblem: LocationProblem? {
+        if Launch.demo { return nil }
+        switch manager.authorizationStatus {
+        case .notDetermined: return nil
+        case .denied, .restricted: return .off
+        case .authorizedWhenInUse: return .whileUsing
+        default: return manager.accuracyAuthorization == .reducedAccuracy ? .approximate : nil
+        }
+    }
 
     /// Ask on the board screen, not mid-ride when the prompt can't be tapped.
     func requestPermissionIfNeeded() {

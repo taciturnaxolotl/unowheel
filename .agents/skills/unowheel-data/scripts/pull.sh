@@ -7,7 +7,7 @@ set -euo pipefail
 bundle=sh.dunkirk.unowheel
 dest=${1:-/tmp/unowheel-pull}
 
-devices=$(xcrun devicectl list devices 2>/dev/null | awk '/available \(paired\)/ && /physical/')
+devices=$(xcrun devicectl list devices 2>/dev/null | awk '(/available \(paired\)/ || / connected /) && /physical/')
 if [[ -n "${UNOWHEEL_DEVICE:-}" ]]; then
     devices=$(grep -F -- "$UNOWHEEL_DEVICE" <<<"$devices" || true)
 fi

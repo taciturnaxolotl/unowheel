@@ -136,6 +136,7 @@ final class BoardConnection: NSObject {
         return recorder
     }()
     private(set) var isRecording = false
+    private(set) var locationProblem: LocationProblem?
     let curfew = CurfewWatch()
 
     func endRide(save: Bool) {
@@ -185,8 +186,9 @@ final class BoardConnection: NSObject {
         lastTick = now
         recorder.update(board: boardName, telemetry: telemetry, volts: packVolts, live: isLive, now: now)
         if isRecording != recorder.isRecording { isRecording = recorder.isRecording }
+        if locationProblem != recorder.locationProblem { locationProblem = recorder.locationProblem }
         curfew.update(location: recorder.latestFix, now: now)
-        outdoor.refresh(near: recorder.lastKnownCoordinate ?? rides.rides.first(where: \.hasRoute)?.points.last(where: \.hasLocation)?.coordinate, now: now)
+        outdoor.refresh(near: recorder.lastKnownCoordinate ?? rides.coordinate(near: now), now: now)
         guard isConnected else { return }
         if phase == .unlocked { voltage.record(telemetry, at: now) }
         charges.update(board: boardName, telemetry: telemetry, volts: packVolts, live: phase == .unlocked)

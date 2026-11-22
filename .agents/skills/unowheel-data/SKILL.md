@@ -96,6 +96,14 @@ Charge files: `samples` of `date`, `percent`, `watts`, `volts`, `batteryTempC`.
   without a position tells a weak signal apart from no fixes.
 - **Pushback is about 22 km/h** in Skyline on this Pint, from the nose lifting.
   `safetyHeadroom` was always 0 and has been removed.
+- **`learnedKm` in `range.<board>` is not range.** It's how many km the
+  `whPerKm` average is built from, capped at 50 so it keeps adapting.
+- **`volts` is estimated on 5208**, from watts over the amp-hour counters on
+  a 30 s window, so it holds still for long stretches and can't give pack
+  resistance. Two rides on Oct 23 read 65-70 V, before the per-cell bounds
+  check went in; ignore them.
+- **Raw speed has free-spin spikes** (30+ km/h with the nose up or feet
+  off). `cleanedRoute()` zeroes them; use the kit's `topSpeedKPH`.
 - **New fields only appear on rides recorded after the build that adds them**
   shipped to the phone. Check which rides have a field before drawing
   conclusions.
