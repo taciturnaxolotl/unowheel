@@ -127,6 +127,6 @@ enum KnownBoards {
 
     static var lastConnected: String? {
         get { UserDefaults.standard.string(forKey: "lastBoard") }
-        set { UserDefaults.standard.set(newValue, forKey: "lastBoard") }
+        set { UserDefaults.standard.set(newValue?.lowercased(), forKey: "lastBoard") }
     }
 }

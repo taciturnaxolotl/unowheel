@@ -1,5 +1,6 @@
 import ActivityKit
 import Foundation
+import UIKit
 import OnewheelKit
 import WidgetKit
 
@@ -62,6 +63,11 @@ final class RideMirror {
         } else {
             endActivity()
         }
+    }
+
+    /// The lock screen may show a state the app didn't send, like an optimistic lights tap.
+    func resendActivity() {
+        lastState = nil
     }
 
     private static func minute(_ date: Date) -> Date {
@@ -137,6 +143,8 @@ final class RideMirror {
 
     private func updateActivity(name: String, telemetry t: Telemetry, range: String?, rangeLearned: Bool,
                                 startedAt: Date, phase: ChargePhase?, ride: Ride?) {
+        // Swiped away: leave it gone until the next connection.
+        if activity?.activityState == .dismissed { return }
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
             if !reportedDisabled {
                 reportedDisabled = true
@@ -188,6 +196,10 @@ final class RideMirror {
         // iOS only lets an app start a Live Activity from the foreground, so a
         // board that auto-connects in the background gets one next time you
         // open UnoWheel.
+        guard UIApplication.shared.applicationState == .active else {
+            lastState = nil
+            return
+        }
         do {
             activity = try Activity.request(attributes: RideAttributes(boardName: name, startedAt: startedAt), content: content)
             log("Live Activity started")

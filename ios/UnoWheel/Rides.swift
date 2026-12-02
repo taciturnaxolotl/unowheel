@@ -229,6 +229,14 @@ final class RideRecorder: NSObject {
     /// How long the board can sit still before the ride ends.
     static let stopTimeout: TimeInterval = 5 * 60
 
+    /// The ride so far, so it survives iOS ending the app mid-ride.
+    private static let checkpoint = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appending(path: "ride-in-progress.json")
+    private static let checkpointInterval: TimeInterval = 30
+    private var lastCheckpoint = Date.distantPast
+    /// Writes and removals run in order, so a late write can't bring back a finished ride.
+    private var checkpointQueue: Task<Void, Never>?
+
     init(store: RideStore) {
         self.store = store
         super.init()
@@ -239,6 +247,35 @@ final class RideRecorder: NSObject {
         // iOS can mistake a smooth board ride for sitting still and pause
         // updates, and they don't come back while the phone is locked.
         manager.pausesLocationUpdatesAutomatically = false
+        recoverCheckpoint()
+    }
+
+    /// Saves a ride cut short by the app being ended, as if it had finished then.
+    private func recoverCheckpoint() {
+        guard let data = try? Data(contentsOf: Self.checkpoint),
+              let ride = try? JSONDecoder().decode(Ride.self, from: data) else { return }
+        current = ride
+        finish()
+    }
+
+    private func saveCheckpoint(_ ride: Ride, now: Date) {
+        guard now.timeIntervalSince(lastCheckpoint) >= Self.checkpointInterval else { return }
+        lastCheckpoint = now
+        let url = Self.checkpoint, previous = checkpointQueue
+        checkpointQueue = Task.detached(priority: .utility) {
+            await previous?.value
+            guard let data = try? JSONEncoder().encode(ride) else { return }
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    private func clearCheckpoint() {
+        lastCheckpoint = .distantPast
+        let url = Self.checkpoint, previous = checkpointQueue
+        checkpointQueue = Task.detached(priority: .utility) {
+            await previous?.value
+            try? FileManager.default.removeItem(at: url)
+        }
     }
 
     var isRecording: Bool { current != nil }
@@ -312,6 +349,7 @@ final class RideRecorder: NSObject {
             ride.odometerKm = Double(trip - start) * t.model.wheelCircumferenceMM / 1_000_000
         }
         current = ride
+        saveCheckpoint(ride, now: now)
         if now.timeIntervalSince(lastMoving) > Self.stopTimeout { finish() }
     }
 
@@ -323,6 +361,7 @@ final class RideRecorder: NSObject {
         } else {
             stopLocation()
             current = nil
+            clearCheckpoint()
             log("ride discarded")
         }
     }
@@ -331,6 +370,7 @@ final class RideRecorder: NSObject {
         stopLocation()
         guard var ride = current else { return }
         current = nil
+        clearCheckpoint()
         // Drop the idle tail after the last movement.
         if let lastMove = ride.points.lastIndex(where: { $0.speedKPH >= Ride.movingKPH }) {
             ride.points = Array(ride.points.prefix(through: min(lastMove + 1, ride.points.count - 1)))

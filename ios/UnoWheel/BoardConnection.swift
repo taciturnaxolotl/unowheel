@@ -122,6 +122,8 @@ final class BoardConnection: NSObject {
     @ObservationIgnored private let notifyWaiters = WaiterTable<Void>()
     @ObservationIgnored private var keepAliveTask: Task<Void, Never>?
     @ObservationIgnored private var sessionTask: Task<Void, Never>?
+    /// Bumped whenever the connection is let go, so work that outlived it can tell.
+    @ObservationIgnored private var generation = 0
     /// Other known boards with a pending connect. Whichever board turns on
     /// first gets picked up, so a second board needs no manual pairing step.
     @ObservationIgnored private var pendingOthers: [CBPeripheral] = []
@@ -175,7 +177,8 @@ final class BoardConnection: NSObject {
         mirrorTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
-                self?.tick()
+                guard let self else { return }
+                self.tick()
             }
         }
     }
@@ -509,6 +512,8 @@ final class BoardConnection: NSObject {
         }
         autoConnectPaused = false
         pinned = true
+        // Known from the start, so a first session that fails can still be waited for.
+        KnownBoards.remember(board.name, id: board.id)
         KnownBoards.lastConnected = board.name
         // A remembered board that hasn't been heard from may be off or out
         // of range; wait for it rather than spin on "Connecting".
@@ -528,10 +533,17 @@ final class BoardConnection: NSObject {
         keepAliveTask = nil
         sessionTask?.cancel()
         sessionTask = nil
+        generation += 1
         failAllWaiters(BoardError.notConnected)
     }
 
     // MARK: - Session
+
+    /// One session per connection; state restoration can report the same connection twice.
+    private func startSession() {
+        guard sessionTask == nil else { return }
+        sessionTask = Task { await runSession() }
+    }
 
     private func runSession() async {
         do {
@@ -587,8 +599,9 @@ final class BoardConnection: NSObject {
             case .none:
                 break
             }
-        } catch is CancellationError {
         } catch {
+            // A torn-down session fails its waits too; the teardown already moved on.
+            guard !Task.isCancelled, !(error is CancellationError) else { return }
             record("session failed: \(error.localizedDescription)")
             dropPeripheral()
             mirror.finish()
@@ -600,6 +613,7 @@ final class BoardConnection: NSObject {
     func submit(_ response: Data, remember: Bool = true) async throws {
         record("response \(response.spacedHex)")
         phase = .handshaking
+        let generation = generation
         do {
             try await write(.uartWrite, response, withResponse: true)
             // The board usually unlocks within one read; give it about a second.
@@ -620,6 +634,10 @@ final class BoardConnection: NSObject {
         } catch BoardError.rejected {
             record("board rejected response")
             throw BoardError.rejected
+        } catch {
+            // Still connected but the write or read failed: offer the code again.
+            if generation == self.generation, phase == .handshaking { phase = .needsResponse }
+            throw error
         }
     }
 
@@ -635,6 +653,7 @@ final class BoardConnection: NSObject {
     /// Asks Future Motion for the response; it arrives as a push, as it does for the official Android app.
     func fetchFromFutureMotion() async {
         guard let name = boardName, let challenge else { return }
+        let generation = generation
         phase = .fetchingCode
         fetchError = nil
         record("asking Future Motion for the unlock code")
@@ -645,10 +664,13 @@ final class BoardConnection: NSObject {
                 Task { @MainActor in self?.record(line) }
             }
             UnlockStore.pushIdentity = identity
+            // The board may have dropped or been switched while the push was on its way.
+            guard generation == self.generation else { return }
             record("Future Motion sent \(response.spacedHex)")
             try await submit(response)
         } catch is CancellationError {
         } catch {
+            guard generation == self.generation else { return }
             record("fetching the code failed: \(error.localizedDescription)")
             fetchError = error.localizedDescription
             phase = .needsResponse
@@ -733,6 +755,7 @@ final class BoardConnection: NSObject {
         } catch {
             record("lights: \(error.localizedDescription)")
         }
+        mirror.resendActivity()
         syncMirror()
     }
 
@@ -822,7 +845,7 @@ extension BoardConnection: @preconcurrency CBCentralManagerDelegate {
                 // State restoration hands us a board before the radio is ready.
                 if restored.state == .connected, sessionTask == nil {
                     phase = .connecting(boardName ?? "board")
-                    sessionTask = Task { await runSession() }
+                    startSession()
                 } else if restored.state != .connected {
                     central.connect(restored)
                     if let name = boardName { pendOthers(except: name) }
@@ -855,7 +878,11 @@ extension BoardConnection: @preconcurrency CBCentralManagerDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
-        guard let restored = (dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral])?.first else { return }
+        // Pending connects to other boards are restored too; prefer the live one, then the current board.
+        let all = dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral] ?? []
+        let current = KnownBoards.lastConnected.flatMap { KnownBoards.all[$0] }
+        guard let restored = all.first(where: { $0.state == .connected })
+            ?? all.first(where: { $0.identifier == current }) ?? all.first else { return }
         let name = KnownBoards.all.first { $0.value == restored.identifier }?.key ?? restored.name ?? "board"
         prepare(restored, name: name)
         record("restored \(name) after relaunch")
@@ -882,8 +909,9 @@ extension BoardConnection: @preconcurrency CBCentralManagerDelegate {
         central.stopScan()
         retryTask?.cancel()
         record("connected")
+        guard sessionTask == nil else { return }
         if let name = boardName { phase = .connecting(name) }
-        sessionTask = Task { await runSession() }
+        startSession()
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {

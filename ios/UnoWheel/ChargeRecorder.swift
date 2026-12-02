@@ -26,10 +26,17 @@ final class ChargeRecorder {
         }
         guard live, let percent = t.batteryPercent else { return }
         if current == nil {
-            let history = history(for: board)
-            current = ChargeSession(board: board, typicalSecondsPerPercent: history.secondsPerPercent,
-                                    typicalTaperSeconds: history.taperSeconds)
-            savedSamples = 0
+            let sessions = sessions(for: board)
+            // A Bluetooth blip mid-charge carries on the same session rather than starting one mid-way.
+            if let recent = sessions.max(by: { $0.startedAt < $1.startedAt }),
+               let last = recent.samples.last, Date.now.timeIntervalSince(last.date) < Self.resumeWithin {
+                current = recent
+            } else {
+                let history = ChargeHistory(sessions: sessions)
+                current = ChargeSession(board: board, typicalSecondsPerPercent: history.secondsPerPercent,
+                                        typicalTaperSeconds: history.taperSeconds)
+            }
+            savedSamples = current?.samples.count ?? 0
         }
         current?.record(percent: percent, watts: t.chargingWatts, volts: volts, batteryTempC: t.batteryTemperatureC)
         // Saved as it goes, so a charge isn't lost if the app is closed.
@@ -40,9 +47,11 @@ final class ChargeRecorder {
         }
     }
 
-    func history(for board: String?) -> ChargeHistory {
+    static let resumeWithin: TimeInterval = 5 * 60
+
+    private func sessions(for board: String?) -> [ChargeSession] {
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        let sessions = files.compactMap { try? JSONDecoder().decode(ChargeSession.self, from: Data(contentsOf: $0)) }
-        return ChargeHistory(sessions: sessions.filter { $0.board?.lowercased() == board?.lowercased() })
+        return files.compactMap { try? JSONDecoder().decode(ChargeSession.self, from: Data(contentsOf: $0)) }
+            .filter { $0.board?.lowercased() == board?.lowercased() }
     }
 }
