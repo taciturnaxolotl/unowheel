@@ -238,8 +238,6 @@ final class BoardConnection: NSObject {
         snapshot.currentAmps = nil
         snapshot.statusError = nil
         snapshot.pitch = nil
-        snapshot.roll = nil
-        snapshot.yaw = nil
         cached = snapshot
         lastSeenAt = .now
         guard let data = try? JSONEncoder().encode(CachedBoard(telemetry: snapshot, seenAt: .now)) else { return }
@@ -294,7 +292,7 @@ final class BoardConnection: NSObject {
 
     #if DEBUG
     /// Fake unlocked board for screenshots: launch with `-demo`.
-    func loadDemo() {
+    func loadDemo() async {
         isDemo = true
         boardName = "ow292642"
         nickname = "Turbo"
@@ -323,6 +321,7 @@ final class BoardConnection: NSObject {
             }
             charges.current = session
         }
+        if CommandLine.arguments.contains("-rides") { await rides.waitUntilLoaded() }
         if CommandLine.arguments.contains("-rides"), rides.rides.isEmpty {
             // A loop around a park, faster on the straights.
             let start = Date.now.addingTimeInterval(-3 * 3600)
@@ -459,7 +458,12 @@ final class BoardConnection: NSObject {
 
     // MARK: - Scanning
 
+    /// The board list is open. Scanning is otherwise left off: a pending
+    /// connect finds known boards without keeping the radio busy.
+    @ObservationIgnored private var wantsScan = false
+
     func startScan() {
+        wantsScan = true
         guard central.state == .poweredOn else { return }
         discovered.removeAll()
         let known = KnownBoards.all
@@ -477,6 +481,7 @@ final class BoardConnection: NSObject {
     }
 
     func stopScan() {
+        wantsScan = false
         central.stopScan()
         if phase == .scanning { phase = .idle }
     }
@@ -825,7 +830,7 @@ extension BoardConnection: @preconcurrency CBCentralManagerDelegate {
             } else {
                 armAutoConnect()
             }
-            if !isConnected { startScan() }
+            if wantsScan, !isConnected { startScan() }
         case .poweredOff, .unauthorized, .unsupported:
             retryTask?.cancel()
             teardown()
@@ -942,7 +947,10 @@ extension BoardConnection: @preconcurrency CBPeripheralDelegate {
         }
 
         if phase == .unlocked {
-            telemetry.apply(characteristic, data: data)
+            // Most notifications repeat the last value; only a change should redraw.
+            var updated = telemetry
+            updated.apply(characteristic, data: data)
+            if updated != telemetry { telemetry = updated }
             // Board notifications keep arriving with the phone locked, unlike
             // timers, so they drive ride sampling too.
             recorder.update(board: boardName, telemetry: telemetry, volts: packVolts, live: true)

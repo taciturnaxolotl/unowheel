@@ -10,9 +10,16 @@ import OnewheelKit
 @Observable
 final class RideStore {
     private(set) var rides: [Ride] = [] {
-        didSet { insights = Dictionary(grouping: rides) { $0.board.lowercased() }.mapValues(RideInsights.init) }
+        didSet {
+            byBoard = Dictionary(grouping: rides) { $0.board.lowercased() }
+            insights = byBoard.mapValues(RideInsights.init)
+            totals = byBoard.mapValues(RideTotals.init)
+        }
     }
+    /// Worked out once per change rather than on every redraw.
+    private var byBoard: [String: [Ride]] = [:]
     private var insights: [String: RideInsights] = [:]
+    private var totals: [String: RideTotals] = [:]
 
     private let folder: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -21,13 +28,36 @@ final class RideStore {
         return url
     }()
 
+    /// Hundreds of rides take a while to decode and clean, so they load in
+    /// the background and the board screen shows straight away.
+    private(set) var isLoaded = false
+    @ObservationIgnored private var loading: Task<Void, Never>?
+    /// Deleted before loading finished, so the loaded copy mustn't bring them back.
+    @ObservationIgnored private var deletedWhileLoading: Set<UUID> = []
+
     init() {
-        reload()
-        Task { await annotate() }
+        loading = Task { [weak self, folder] in
+            let loaded = await Self.load(from: folder)
+            guard let self else { return }
+            // Rides saved while loading are newer than their files as read.
+            let kept = Set(rides.map(\.id)).union(deletedWhileLoading)
+            rides = (rides + loaded.filter { !kept.contains($0.id) }).sorted { $0.startedAt > $1.startedAt }
+            deletedWhileLoading = []
+            isLoaded = true
+            Task { await self.annotate() }
+        }
+    }
+
+    func waitUntilLoaded() async {
+        await loading?.value
     }
 
     func insights(for board: String?) -> RideInsights? {
         board.flatMap { insights[$0.lowercased()] }
+    }
+
+    func totals(for board: String?) -> RideTotals {
+        board.flatMap { totals[$0.lowercased()] } ?? RideTotals(rides: rides(for: board))
     }
 
     func rename(_ ride: Ride, to title: String) {
@@ -38,23 +68,39 @@ final class RideStore {
     /// Looks up where rides started and ended, for their titles, and the
     /// weather they started in. Apple rate-limits geocoding, so this goes
     /// one ride at a time.
-    func annotate() async {
-        for ride in rides {
-            let first = ride.points.first(where: \.hasLocation)
-            if ride.startPlace == nil, let start = await Self.place(for: first) {
-                let end = await Self.place(for: ride.points.last(where: \.hasLocation))
-                update(ride.id) {
-                    $0.startPlace = start
-                    $0.endPlace = end
+    private func annotate() async {
+        // The pass after loading picks up anything saved before then.
+        guard isLoaded else { return }
+        guard !annotating else {
+            annotateAgain = true
+            return
+        }
+        annotating = true
+        defer { annotating = false }
+        repeat {
+            annotateAgain = false
+            // Each ride is asked about once per launch, so a spot with no name isn't looked up forever.
+            for ride in rides where looked.insert(ride.id).inserted {
+                let first = ride.points.first(where: \.hasLocation)
+                if ride.startPlace == nil, let start = await Self.place(for: first) {
+                    let end = await Self.place(for: ride.points.last(where: \.hasLocation))
+                    update(ride.id) {
+                        $0.startPlace = start
+                        $0.endPlace = end
+                    }
+                }
+                // Weather is town-scale, so a ride without a fix borrows a nearby ride's.
+                if ride.weather == nil, let coordinate = first?.coordinate ?? coordinate(near: ride.startedAt),
+                   let weather = await WeatherLookup.weather(at: coordinate, on: ride.startedAt) {
+                    update(ride.id) { $0.weather = weather }
                 }
             }
-            // Weather is town-scale, so a ride without a fix borrows a nearby ride's.
-            if ride.weather == nil, let coordinate = first?.coordinate ?? coordinate(near: ride.startedAt),
-               let weather = await WeatherLookup.weather(at: coordinate, on: ride.startedAt) {
-                update(ride.id) { $0.weather = weather }
-            }
-        }
+        } while annotateAgain
     }
+
+    @ObservationIgnored private var annotating = false
+    @ObservationIgnored private var annotateAgain = false
+    @ObservationIgnored private var looked: Set<UUID> = []
 
     /// Where the phone was on the ride with a fix closest to `date`.
     func coordinate(near date: Date) -> CLLocationCoordinate2D? {
@@ -71,19 +117,32 @@ final class RideStore {
         return placemark?.areasOfInterest?.first ?? placemark?.subLocality ?? placemark?.locality
     }
 
-    func reload() {
+    /// Every saved ride, cleaned, decoded across all cores.
+    @concurrent private nonisolated static func load(from folder: URL) async -> [Ride] {
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        rides = files.compactMap(Self.read).map { $0.cleanedRoute() }
-            .sorted { $0.startedAt > $1.startedAt }
+        return await withTaskGroup(of: Ride?.self) { group in
+            for file in files {
+                group.addTask { read(file)?.cleanedRoute() }
+            }
+            var rides: [Ride] = []
+            for await ride in group {
+                if let ride { rides.append(ride) }
+            }
+            return rides
+        }
+    }
+
+    /// Saves a newly recorded ride and looks up its place and weather.
+    func add(_ ride: Ride) {
+        save(ride)
+        Task { await annotate() }
     }
 
     /// Saves a ride as recorded.
     func save(_ ride: Ride) {
         guard let data = try? JSONEncoder().encode(ride) else { return }
         try? data.write(to: file(for: ride.id), options: .atomic)
-        rides.removeAll { $0.id == ride.id }
-        rides.append(ride.cleanedRoute())
-        rides.sort { $0.startedAt > $1.startedAt }
+        rides = (rides.filter { $0.id != ride.id } + [ride.cleanedRoute()]).sorted { $0.startedAt > $1.startedAt }
     }
 
     /// Edits the saved raw ride, not the cleaned copy in `rides`.
@@ -93,18 +152,19 @@ final class RideStore {
         save(ride)
     }
 
-    private static func read(_ url: URL) -> Ride? {
+    private nonisolated static func read(_ url: URL) -> Ride? {
         try? JSONDecoder().decode(Ride.self, from: Data(contentsOf: url))
     }
 
     func delete(_ ride: Ride) {
         try? FileManager.default.removeItem(at: file(for: ride.id))
+        if !isLoaded { deletedWhileLoading.insert(ride.id) }
         rides.removeAll { $0.id == ride.id }
     }
 
     func rides(for board: String?) -> [Ride] {
         guard let board else { return rides }
-        return rides.filter { $0.board.lowercased() == board.lowercased() }
+        return byBoard[board.lowercased()] ?? []
     }
 
     private func file(for id: UUID) -> URL { folder.appending(path: "\(id.uuidString).json") }
@@ -280,9 +340,8 @@ final class RideRecorder: NSObject {
             log("ride too short, not saved")
             return
         }
-        store.save(ride)
+        store.add(ride)
         log(String(format: "ride saved: %.2f km", cleaned.distanceKm))
-        Task { await store.annotate() }
     }
 
     /// Adds up the board's own charge counters, which move in 0.18 mAh steps.

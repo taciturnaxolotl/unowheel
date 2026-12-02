@@ -116,9 +116,11 @@ final class RideMirror {
             connected: connected,
             updatedAt: previous?.updatedAt ?? .now
         )
-        // Only values that matter on a widget decide whether we write.
+        // Only values that matter on a widget decide whether we write. Charge
+        // power wobbles every few seconds; the five-minute refresh carries it.
         var comparable = snapshot
         comparable.voltage = previous?.voltage
+        if snapshot.chargeWatts != nil, previous?.chargeWatts != nil { comparable.chargeWatts = previous?.chargeWatts }
         comparable.updatedAt = previous?.updatedAt ?? .now
         guard comparable != previous || Date.now.timeIntervalSince(lastWidgetReload) > 300 else { return }
         snapshot.updatedAt = .now

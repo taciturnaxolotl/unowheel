@@ -469,7 +469,7 @@ struct BoardView: View {
 
     /// The learned rate, or the average over recorded rides until there is one.
     private var averageEfficiency: Double? {
-        connection.range.whPerKm ?? RideTotals(rides: connection.rides.rides(for: connection.boardName)).packWhPerKm
+        connection.range.whPerKm ?? connection.rides.totals(for: connection.boardName).packWhPerKm
     }
 
     private var statsGrid: some View {

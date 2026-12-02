@@ -27,7 +27,7 @@ struct RidesView: View {
                 if connection.isRecording { recordingCard }
                 if rides.contains(where: \.hasRoute) { HeatmapCard(rides: rides) }
                 if !rides.isEmpty { WeekCard(rides: rides, units: units) }
-                if rides.isEmpty, !connection.isRecording {
+                if rides.isEmpty, connection.rides.isLoaded, !connection.isRecording {
                     ContentUnavailableView("No rides yet", systemImage: "map",
                                            description: Text("Rides record on their own once the board moves."))
                         .padding(.top, Self.emptyInset)
@@ -61,9 +61,10 @@ struct RidesView: View {
             if let ride = rides.first(where: { $0.id == id }) { RideDetailView(ride: ride) }
         }
         .navigationDestination(isPresented: $openedStats) { RideStatsView(rides: rides) }
-        .onAppear {
+        .task {
             // Launch arguments of the form `-key value` land in UserDefaults.
             guard let prefix = UserDefaults.standard.string(forKey: "openRide") else { return }
+            await connection.rides.waitUntilLoaded()
             openedRide = rides.first { $0.id.uuidString.hasPrefix(prefix) }?.id
         }
         #endif

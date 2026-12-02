@@ -54,9 +54,10 @@ public enum Characteristic: String, CaseIterable, Sendable {
         self.init(rawValue: String(code))
     }
 
-    /// Characteristics worth subscribing to once the board is unlocked.
+    /// Characteristics worth subscribing to once the board is unlocked. Roll
+    /// and yaw stream constantly and nothing shows them, so they stay off.
     public static let telemetry: [Characteristic] = [
-        .rideMode, .batteryPercent, .pitch, .roll, .yaw, .tripOdometer, .rpm,
+        .rideMode, .batteryPercent, .pitch, .tripOdometer, .rpm,
         .lightingMode, .statusError, .temperature, .currentAmps, .tripAmpHours,
         .tripRegenAmpHours, .batteryTemperature, .batteryVoltage,
         .lifetimeOdometer, .lifetimeAmpHours, .batteryCells, .batteryLow5, .lastErrorCode,

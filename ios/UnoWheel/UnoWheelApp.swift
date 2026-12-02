@@ -11,7 +11,7 @@ struct UnoWheelApp: App {
                 .environment(connection)
                 #if DEBUG
                 .task {
-                    if Launch.demo { connection.loadDemo() }
+                    if Launch.demo { await connection.loadDemo() }
                 }
                 #endif
                 .onChange(of: scenePhase) { _, phase in

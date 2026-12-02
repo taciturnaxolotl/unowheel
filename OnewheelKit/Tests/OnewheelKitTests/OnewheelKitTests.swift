@@ -461,6 +461,20 @@ let hydrusResponse = Handshake.parseHex("09 8e 56 04 11 2b 0b db 29 44 e7 24 28 
         #expect(clean.points[135..<175].allSatisfy { $0.hasLocation })
     }
 
+    @Test func indoorCutoffSurvivesALongRide() {
+        // 10 minutes of fixes at 18 km/h, a 31 s gap, then three fixes 3 s apart:
+        // exactly 30 m of wheel, the indoor minimum, which running totals round below.
+        let metresPerDegree = 111_000.0
+        let points = (0...637).map { second in
+            let fix = second < 600 || (631...637).contains(second) && (second - 631).isMultiple(of: 3)
+            return RidePoint(time: Date(timeIntervalSince1970: Double(second)),
+                             latitude: fix ? 40 + Double(second) * 5 / metresPerDegree : nil,
+                             longitude: fix ? -83 : nil, speedKPH: 18)
+        }
+        let clean = Ride(board: "ow1", points: points).cleanedRoute()
+        #expect(clean.points[631...].allSatisfy { !$0.hasLocation })
+    }
+
     @Test func keepsRawTrackOfIndoorRide() {
         // 3 minutes riding laps inside: a Wi-Fi fix every 4 s, wandering 5 m.
         let points = (0..<180).map { second in

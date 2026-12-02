@@ -118,11 +118,17 @@ public struct Ride: Codable, Identifiable, Equatable, Sendable {
     /// A longer wait between samples is the recording pausing, not riding.
     public static let maxSampleGap: TimeInterval = 10
 
+    /// Seconds from one sample to the next, or nil across a pause in the recording.
+    static func segmentSeconds(_ point: RidePoint, _ next: RidePoint) -> TimeInterval? {
+        let seconds = next.time.timeIntervalSince(point.time)
+        return seconds > 0 && seconds < maxSampleGap ? seconds : nil
+    }
+
     public var topSpeedKPH: Double { points.map(\.speedKPH).max() ?? 0 }
 
     /// Time spent above walking pace.
     public var movingTime: TimeInterval {
-        points.segments.reduce(0) { $0 + ($1.point.speedKPH >= Self.movingKPH ? $1.seconds : 0) }
+        points.sumSegments { i, seconds in points[i].speedKPH >= Self.movingKPH ? seconds : 0 }
     }
 
     public var gpsKm: Double { points.gpsKm }
@@ -142,7 +148,10 @@ public struct Ride: Codable, Identifiable, Equatable, Sendable {
         return max(0, start - end)
     }
 
-    public var hasRoute: Bool { points.filter(\.hasLocation).count >= 2 }
+    public var hasRoute: Bool {
+        var located = points.lazy.filter(\.hasLocation).makeIterator()
+        return located.next() != nil && located.next() != nil
+    }
 
     /// Energy drawn from the pack, in watt-hours, from power over time.
     public var energyWh: Double { integrateWatts { max($0, 0) } }
@@ -250,9 +259,7 @@ public struct Ride: Codable, Identifiable, Equatable, Sendable {
     public var maxControllerTempC: Int? { points.compactMap(\.controllerTempC).max() }
 
     private func integrateWatts(_ transform: (Double) -> Double) -> Double {
-        points.segments.reduce(0) { total, segment in
-            segment.point.watts.map { total + transform($0) * segment.seconds / 3600 } ?? total
-        }
+        points.sumSegments { i, seconds in points[i].watts.map { transform($0) * seconds / 3600 } ?? 0 }
     }
 
     /// Ends within 300 m of where it began.
@@ -335,10 +342,25 @@ func greatCircleMeters(_ lat1: Double, _ lon1: Double, _ lat2: Double, _ lon2: D
 extension Collection where Element == RidePoint {
     /// Each sample with the time until the next, skipping pauses in the recording.
     public var segments: some Sequence<(point: RidePoint, seconds: TimeInterval)> {
-        zip(self, dropFirst()).lazy.compactMap { point, next in
-            let seconds = next.time.timeIntervalSince(point.time)
-            return seconds > 0 && seconds < Ride.maxSampleGap ? (point, seconds) : nil
+        zip(self, dropFirst()).lazy.compactMap { point, next in Ride.segmentSeconds(point, next).map { (point, $0) } }
+    }
+
+    /// `segments` by index. A plain loop, since copying samples out made every ride stat several times slower.
+    func forEachSegment(_ body: (Index, TimeInterval) -> Void) {
+        var i = startIndex
+        guard i != endIndex else { return }
+        var next = index(after: i)
+        while next != endIndex {
+            if let seconds = Ride.segmentSeconds(self[i], self[next]) { body(i, seconds) }
+            i = next
+            next = index(after: next)
         }
+    }
+
+    func sumSegments(_ value: (Index, TimeInterval) -> Double) -> Double {
+        var total = 0.0
+        forEachSegment { total += value($0, $1) }
+        return total
     }
 
     public var gpsKm: Double {
@@ -348,6 +370,6 @@ extension Collection where Element == RidePoint {
 
     /// Distance from wheel speed over time; matches the odometer within a couple of percent.
     public var wheelKm: Double {
-        segments.reduce(0) { $0 + $1.point.speedKPH * $1.seconds / 3600 }
+        sumSegments { i, seconds in self[i].speedKPH * seconds / 3600 }
     }
 }

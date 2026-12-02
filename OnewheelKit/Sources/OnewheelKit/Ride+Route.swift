@@ -71,20 +71,34 @@ extension Ride {
 
     /// Indoor Wi-Fi fixes come seconds apart and wander in place; a stretch with none is a dropout, not indoors.
     private func droppingIndoorFixes() -> Ride {
+        // Per-step distances are worked out once; each window adds its own in order,
+        // so the sums match the thresholds exactly where running totals would round.
+        let times = points.map(\.time.timeIntervalSinceReferenceDate)
+        var wheelStep = [Double](repeating: 0, count: max(0, points.count - 1))
+        points.forEachSegment { i, seconds in wheelStep[i] = points[i].speedKPH * seconds / 3600 }
+        let located = points.indices.filter { points[$0].hasLocation }
+        let gpsStep = zip(located, located.dropFirst()).map { Self.haversineKm(points[$0], points[$1]) }
+
         var copy = self
         var start = points.startIndex
+        // The window's located points are located[lo..<hi].
+        var lo = 0, hi = 0
+        var droppedThrough = start - 1
         for end in points.indices {
-            while points[end].time.timeIntervalSince(points[start].time) > Self.indoorWindow { start += 1 }
-            guard points[end].time.timeIntervalSince(points[start].time) >= Self.indoorWindow - 1 else { continue }
-            let located = points[start...end].indices.filter { points[$0].hasLocation }
-            guard let first = located.first, let last = located.last, located.count >= 3 else { continue }
-            let spanned = points[first...last]
-            guard spanned.wheelKm >= Self.indoorMinimumKm else { continue }
-            let intervals = zip(located, located.dropFirst()).map { points[$1].time.timeIntervalSince(points[$0].time) }.sorted()
-            let sparse = intervals[intervals.count / 2] >= Self.indoorFixInterval
-            let stalled = spanned.gpsKm < spanned.wheelKm * Self.indoorStallRatio
+            while times[end] - times[start] > Self.indoorWindow { start += 1 }
+            while lo < located.count, located[lo] < start { lo += 1 }
+            while hi < located.count, located[hi] <= end { hi += 1 }
+            guard times[end] - times[start] >= Self.indoorWindow - 1, hi - lo >= 3 else { continue }
+            let wheelKm = wheelStep[located[lo]..<located[hi - 1]].reduce(0, +)
+            guard wheelKm >= Self.indoorMinimumKm else { continue }
+            // The median gap is sparse when at most half the gaps are quick.
+            let gaps = hi - 1 - lo
+            let quick = (lo..<hi - 1).count { times[located[$0 + 1]] - times[located[$0]] < Self.indoorFixInterval }
+            let sparse = quick <= gaps / 2
+            let stalled = gpsStep[lo..<hi - 1].reduce(0, +) < wheelKm * Self.indoorStallRatio
             if sparse || stalled {
-                for i in start...end { copy.points[i].dropLocation() }
+                for i in max(start, droppedThrough + 1)...end { copy.points[i].dropLocation() }
+                droppedThrough = end
             }
         }
         return copy

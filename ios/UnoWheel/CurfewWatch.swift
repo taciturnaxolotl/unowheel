@@ -56,7 +56,7 @@ final class CurfewWatch {
             rearm(showing: nil)
             return
         }
-        self.status = status
+        if self.status != status { self.status = status }
         refreshRoute(from: here, now: now)
         if status.hasSlack {
             if slackSince == nil { slackSince = now }
@@ -71,7 +71,9 @@ final class CurfewWatch {
 
     /// Re-arms the warnings for the next ride, leaving `status` as given.
     private func rearm(showing status: Curfew.Status?) {
-        self.status = status
+        // Runs every second with no ride on; writing an unchanged value
+        // would still redraw the board screen each time.
+        if self.status != status { self.status = status }
         sounded = []
         slackSince = nil
     }

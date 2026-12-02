@@ -40,15 +40,15 @@ public struct Bands: Equatable, Sendable {
     public static func bySpeed(_ rides: [Ride], width: Double = speedBandKPH) -> Bands {
         var bands: [Int: Band] = [:]
         for ride in rides {
-            for (point, seconds) in ride.points.segments where point.speedKPH >= Ride.movingKPH {
-                let index = Int((point.speedKPH / width).rounded(.down))
-                var band = bands[index] ?? Band(low: Double(index) * width, width: width)
-                band.seconds += seconds
-                if let watts = point.watts, point.speedKPH >= poweredMinimumKPH {
-                    band.km += point.speedKPH * seconds / 3600
-                    band.wh += RangeEstimator.packWatts(watts) * seconds / 3600
+            ride.points.forEachSegment { i, seconds in
+                let speed = ride.points[i].speedKPH
+                guard speed >= Ride.movingKPH else { return }
+                let index = Int((speed / width).rounded(.down))
+                bands[index, default: Band(low: Double(index) * width, width: width)].seconds += seconds
+                if let watts = ride.points[i].watts, speed >= poweredMinimumKPH {
+                    bands[index]?.km += speed * seconds / 3600
+                    bands[index]?.wh += RangeEstimator.packWatts(watts) * seconds / 3600
                 }
-                bands[index] = band
             }
         }
         guard let low = bands.keys.min(), let high = bands.keys.max() else { return Bands(all: [], minimumKm: minimumSpeedBandKm) }
